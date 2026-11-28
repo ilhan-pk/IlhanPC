@@ -145,7 +145,7 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     fs::write(p.rootfs.join("root/setup.sh"), SETUP_SH)?;
     fs::write(p.rootfs.join("root/start.sh"), START_SH)?;
 
-    if !p.rootfs.join("root/.setup_done").exists() {
+    if !p.rootfs.join("root/.setup_v2").exists() {
         sh.phase.store(PH_INSTALL, Ordering::SeqCst);
         sh.log("Installing Xfce desktop with apk (needs internet, a few minutes)...");
         let mut child = proot(p, sh, &["/bin/sh", "/root/setup.sh"])?;
