@@ -142,6 +142,7 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     // Scripts are rewritten on every launch so app updates take effect.
     fs::create_dir_all(p.rootfs.join("root"))?;
     fs::create_dir_all(p.rootfs.join("tmp"))?;
+    let _ = fs::create_dir_all(p.rootfs.join("sdcard"));
     fs::write(p.rootfs.join("root/setup.sh"), SETUP_SH)?;
     fs::write(p.rootfs.join("root/start.sh"), START_SH)?;
 
@@ -240,6 +241,12 @@ fn extract_rootfs(app: &AndroidApp, dest: &Path, sh: &Shared) -> io::Result<usiz
 
 fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
     sh.log(format!("$ proot ... {}", cmd.join(" ")));
+    // Phone storage inside the guest as /sdcard (needs the storage permission in Android).
+    let sdcard_bind: Vec<String> = if Path::new("/storage/emulated/0").exists() {
+        vec!["-b".to_string(), "/storage/emulated/0:/sdcard".to_string()]
+    } else {
+        vec![]
+    };
     let mut c = Command::new(p.libdir.join("libproot.so"));
     c.env("PROOT_LOADER", p.libdir.join("libproot-loader.so"))
         .env("PROOT_TMP_DIR", &p.ptmp)
@@ -249,6 +256,7 @@ fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
         .args(["-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root"])
         .arg("-b")
         .arg(format!("{}:/dev/shm", p.rootfs.join("tmp").display()))
+        .args(&sdcard_bind)
         .args([
             "/usr/bin/env",
             "-i",

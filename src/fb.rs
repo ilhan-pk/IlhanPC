@@ -1,5 +1,6 @@
 //! Zero-copy framebuffer: Xvfb (-fbdir) keeps the screen as an mmap'd XWD file; we blit it to the ANativeWindow.
 
+use crate::ui::Canvas;
 use memmap2::Mmap;
 use ndk_sys::{ANativeWindow, ANativeWindow_Buffer, ANativeWindow_lock, ANativeWindow_setBuffersGeometry, ANativeWindow_unlockAndPost};
 use std::fs::File;
@@ -37,10 +38,12 @@ impl Fb {
         ANativeWindow_setBuffersGeometry(win, self.w as i32, self.h as i32, WINDOW_FORMAT_RGBA_8888);
     }
 
-    /// Returns true if a new frame was posted. Skips all work when the guest screen did not change.
-    pub unsafe fn present(&mut self, win: *mut ANativeWindow) -> bool {
+    /// Returns true if a frame was posted. Does nothing when the guest screen did not change and `force` is false.
+    /// `overlay` draws on top of the frame (on-screen keyboard).
+    pub unsafe fn present(&mut self, win: *mut ANativeWindow, force: bool, overlay: &mut dyn FnMut(&mut Canvas)) -> bool {
         let data = &self.map[self.off..self.off + self.stride * self.h];
-        if self.prev.len() == data.len() && self.prev.as_slice() == data {
+        let same = self.prev.len() == data.len() && self.prev.as_slice() == data;
+        if same && !force {
             return false;
         }
         let mut buf: ANativeWindow_Buffer = std::mem::zeroed();
@@ -59,37 +62,13 @@ impl Fb {
                 *d = ((p >> 16) & 0xFF) | (p & 0xFF00) | ((p & 0xFF) << 16) | 0xFF00_0000;
             }
         }
+        let mut canvas = Canvas { px: buf.bits as *mut u32, stride: dst_stride, w: cols as i32, h: rows as i32 };
+        overlay(&mut canvas);
         ANativeWindow_unlockAndPost(win);
-        self.prev.clear();
-        self.prev.extend_from_slice(data);
+        if !same {
+            self.prev.clear();
+            self.prev.extend_from_slice(data);
+        }
         true
     }
-}
-
-/// Simple status screen (before the desktop exists): dark background + progress bar.
-#[allow(dead_code)]
-pub unsafe fn draw_status(win: *mut ANativeWindow, fraction: f32, error: bool) {
-    ANativeWindow_setBuffersGeometry(win, 0, 0, WINDOW_FORMAT_RGBA_8888);
-    let mut buf: ANativeWindow_Buffer = std::mem::zeroed();
-    if ANativeWindow_lock(win, &mut buf, std::ptr::null_mut()) != 0 {
-        return;
-    }
-    let (w, h, stride) = (buf.width as usize, buf.height as usize, buf.stride as usize);
-    let px = buf.bits as *mut u32;
-    let bg = 0xFF2E1E1Eu32; // ABGR: #1E1E2E
-    let fg = if error { 0xFF4B4BF0u32 } else { 0xFFFAB489u32 };
-    let (bw, bh) = (w * 6 / 10, (h / 40).max(6));
-    let (bx, by) = ((w - bw) / 2, h / 2);
-    let filled = (bw as f32 * fraction.clamp(0.0, 1.0)) as usize;
-    for y in 0..h {
-        let row = std::slice::from_raw_parts_mut(px.add(y * stride), w);
-        for (x, p) in row.iter_mut().enumerate() {
-            *p = if y >= by && y < by + bh && x >= bx && x < bx + bw {
-                if x - bx < filled || error { fg } else { 0xFF4A3A3Au32 }
-            } else {
-                bg
-            };
-        }
-    }
-    ANativeWindow_unlockAndPost(win);
 }

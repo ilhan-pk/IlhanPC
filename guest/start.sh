@@ -25,6 +25,47 @@ while [ ! -S /tmp/.X11-unix/X0 ] && [ $i -lt 100 ]; do
   i=$((i + 1))
 done
 
+# Phone storage (bind-mounted by the app) and a Storage shortcut in the home folder.
+[ -e /root/Storage ] || ln -s /sdcard /root/Storage
+
+# Speed: drop background services that are useless in a container.
+rm -f /etc/xdg/autostart/gnome-keyring-*.desktop /etc/xdg/autostart/xfce4-power-manager.desktop \
+      /etc/xdg/autostart/xfce4-screensaver.desktop /etc/xdg/autostart/print-applet.desktop 2>/dev/null
+
+CONF=/root/.config/xfce4/xfconf/xfce-perchannel-xml
+mkdir -p "$CONF"
+cat > "$CONF/xfwm4.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="use_compositing" type="bool" value="false"/>
+    <property name="vblank_mode" type="string" value="off"/>
+    <property name="box_move" type="bool" value="true"/>
+    <property name="box_resize" type="bool" value="true"/>
+    <property name="double_click_action" type="string" value="maximize"/>
+    <property name="theme" type="string" value="Default"/>
+  </property>
+</channel>
+XML
+cat > "$CONF/xsettings.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Adwaita"/>
+    <property name="IconThemeName" type="string" value="Adwaita"/>
+    <property name="EnableEventSounds" type="bool" value="false"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <property name="EnableAnimations" type="bool" value="false"/>
+    <property name="CursorThemeSize" type="int" value="32"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="DPI" type="int" value="130"/>
+    <property name="Antialias" type="int" value="1"/>
+  </property>
+</channel>
+XML
+
 # Keep the screen alive even if the Xfce session crashes: restart it a few times.
 (
   n=0

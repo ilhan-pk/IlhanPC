@@ -39,6 +39,7 @@ pub enum Action {
     None,
     Copy,
     Retry,
+    Storage,
 }
 
 pub struct StatusUi {
@@ -48,6 +49,7 @@ pub struct StatusUi {
     moved: bool,
     copy_btn: Rect,
     retry_btn: Rect,
+    storage_btn: Rect,
     line_h: f32,
     geom_set: bool,
     toast: Option<(String, Instant)>,
@@ -62,6 +64,7 @@ impl StatusUi {
             moved: false,
             copy_btn: Rect::default(),
             retry_btn: Rect::default(),
+            storage_btn: Rect::default(),
             line_h: 30.0,
             geom_set: false,
             toast: None,
@@ -110,6 +113,8 @@ impl StatusUi {
                                         action = Action::Copy;
                                     } else if error && self.retry_btn.hit(x, y) {
                                         action = Action::Retry;
+                                    } else if self.storage_btn.hit(x, y) {
+                                        action = Action::Storage;
                                     }
                                 }
                                 self.down = None;
@@ -195,6 +200,9 @@ impl StatusUi {
             c.fill(self.retry_btn.x, self.retry_btn.y, self.retry_btn.w, self.retry_btn.h, BTN);
             c.text(self.retry_btn.x + cell, foot_y + s * 2, s, "RETRY", GREEN);
         }
+        self.storage_btn = Rect { x: c.w - margin - cell * 12, y: foot_y, w: cell * 12, h: btn_h };
+        c.fill(self.storage_btn.x, self.storage_btn.y, self.storage_btn.w, self.storage_btn.h, BTN);
+        c.text(self.storage_btn.x + cell, foot_y + s * 2, s, "STORAGE", YELLOW);
         if let Some((msg, at)) = &self.toast {
             if at.elapsed() < Duration::from_millis(3000) {
                 c.text(margin + cell * 20, foot_y + s * 2, s, msg, YELLOW);
@@ -255,15 +263,15 @@ impl StatusUi {
     }
 }
 
-struct Canvas {
-    px: *mut u32,
-    stride: usize,
-    w: i32,
-    h: i32,
+pub struct Canvas {
+    pub px: *mut u32,
+    pub stride: usize,
+    pub w: i32,
+    pub h: i32,
 }
 
 impl Canvas {
-    unsafe fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+    pub unsafe fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         let x0 = x.max(0);
         let x1 = (x + w).min(self.w);
         let y0 = y.max(0);
@@ -277,7 +285,7 @@ impl Canvas {
         }
     }
 
-    unsafe fn text(&mut self, x: i32, y: i32, s: i32, text: &str, color: u32) {
+    pub unsafe fn text(&mut self, x: i32, y: i32, s: i32, text: &str, color: u32) {
         let mut cx = x;
         for ch in text.chars() {
             if cx + 8 * s > self.w {
@@ -297,17 +305,27 @@ impl Canvas {
     }
 }
 
-/// Copy text to the Android clipboard through JNI (ClipboardManager.setPrimaryClip).
-pub fn copy_to_clipboard(app: &AndroidApp, text: &str) -> Result<(), String> {
-    use jni::objects::{JObject, JValue};
+fn jni_run<R>(
+    app: &AndroidApp,
+    f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> jni::errors::Result<R>,
+) -> Result<R, String> {
     let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
+    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
+    let r = f(&mut env, &activity);
+    if r.is_err() {
+        let _ = env.exception_clear();
+    }
+    r.map_err(|e| e.to_string())
+}
 
-    let run = |env: &mut jni::JNIEnv| -> jni::errors::Result<()> {
+/// Copy text to the Android clipboard through JNI (ClipboardManager.setPrimaryClip).
+pub fn copy_to_clipboard(app: &AndroidApp, text: &str) -> Result<(), String> {
+    use jni::objects::JValue;
+    jni_run(app, |env, activity| {
         let name = env.new_string("clipboard")?;
         let cm = env
-            .call_method(&activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[JValue::Object(&name)])?
+            .call_method(activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[JValue::Object(&name)])?
             .l()?;
         let label = env.new_string("IlhanPC log")?;
         let body = env.new_string(text)?;
@@ -321,10 +339,49 @@ pub fn copy_to_clipboard(app: &AndroidApp, text: &str) -> Result<(), String> {
             .l()?;
         env.call_method(&cm, "setPrimaryClip", "(Landroid/content/ClipData;)V", &[JValue::Object(&clip)])?;
         Ok(())
-    };
-    let r = run(&mut env);
-    if r.is_err() {
-        let _ = env.exception_clear();
-    }
-    r.map_err(|e| e.to_string())
+    })
+}
+
+/// True if the app may read/write shared storage (All-files access on Android 11+, legacy permission before).
+pub fn storage_granted(app: &AndroidApp) -> bool {
+    use jni::objects::JValue;
+    jni_run(app, |env, activity| match env.call_static_method("android/os/Environment", "isExternalStorageManager", "()Z", &[]) {
+        Ok(v) => v.z(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            let perm = env.new_string("android.permission.WRITE_EXTERNAL_STORAGE")?;
+            let r = env
+                .call_method(activity, "checkSelfPermission", "(Ljava/lang/String;)I", &[JValue::Object(&perm)])?
+                .i()?;
+            Ok(r == 0)
+        }
+    })
+    .unwrap_or(false)
+}
+
+/// Open the system page where the user grants storage access (or ask for the legacy permission on Android 10-).
+pub fn open_storage_settings(app: &AndroidApp) -> Result<(), String> {
+    use jni::objects::{JObject, JValue};
+    jni_run(app, |env, activity| {
+        let sdk = env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
+        if sdk >= 30 {
+            let action = env.new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION")?;
+            let intent = env.new_object("android/content/Intent", "(Ljava/lang/String;)V", &[JValue::Object(&action)])?;
+            let pkg = env.new_string("package:dev.ilhan.pc")?;
+            let uri = env
+                .call_static_method("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&pkg)])?
+                .l()?;
+            env.call_method(&intent, "setData", "(Landroid/net/Uri;)Landroid/content/Intent;", &[JValue::Object(&uri)])?;
+            env.call_method(activity, "startActivity", "(Landroid/content/Intent;)V", &[JValue::Object(&intent)])?;
+        } else {
+            let cls = env.find_class("java/lang/String")?;
+            let arr = env.new_object_array(2, &cls, JObject::null())?;
+            let a = env.new_string("android.permission.READ_EXTERNAL_STORAGE")?;
+            let b = env.new_string("android.permission.WRITE_EXTERNAL_STORAGE")?;
+            env.set_object_array_element(&arr, 0, &a)?;
+            env.set_object_array_element(&arr, 1, &b)?;
+            env.call_method(activity, "requestPermissions", "([Ljava/lang/String;I)V", &[JValue::Object(&arr), JValue::Int(1)])?;
+        }
+        Ok(())
+    })
 }

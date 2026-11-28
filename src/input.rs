@@ -50,7 +50,7 @@ impl XInput {
         self.button(b, true);
         self.button(b, false);
     }
-    fn key(&self, code: u8, down: bool) {
+    pub fn key(&self, code: u8, down: bool) {
         self.send(if down { KEY_PRESS_EVENT } else { KEY_RELEASE_EVENT }, code, 0, 0);
     }
 }
@@ -66,7 +66,6 @@ pub struct InputState {
     scroll_acc: f32,
     shift_down: bool,
     wrapped_shift: bool,
-    kb_visible: bool,
 }
 
 impl InputState {
@@ -82,7 +81,6 @@ impl InputState {
             scroll_acc: 0.0,
             shift_down: false,
             wrapped_shift: false,
-            kb_visible: false,
         }
     }
 
@@ -100,15 +98,15 @@ impl InputState {
 }
 
 /// `scale` converts Android window pixels to guest screen pixels.
-pub fn pump(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, scale: (f32, f32)) {
+pub fn pump(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, scale: (f32, f32), osk: &mut crate::osk::Osk) {
     if let Ok(mut it) = app.input_events_iter() {
         loop {
             let more = it.next(|ev| match ev {
                 InputEvent::MotionEvent(m) => {
-                    motion(st, x, scale, m);
+                    motion(st, x, scale, m, osk);
                     InputStatus::Handled
                 }
-                InputEvent::KeyEvent(k) => key(app, st, x, k),
+                InputEvent::KeyEvent(k) => key(osk, st, x, k),
                 _ => InputStatus::Unhandled,
             });
             if !more {
@@ -118,13 +116,28 @@ pub fn pump(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, scale: (f
     }
 }
 
-fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEvent) {
-    let Some(x) = x else { return };
+fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEvent, osk: &mut crate::osk::Osk) {
     let n = m.pointer_count();
     let p0 = m.pointer_at_index(0);
     let (px, py) = (p0.x(), p0.y());
     let gx = px * sc.0;
     let gy = py * sc.1;
+
+    // The on-screen keyboard gets its touches first.
+    let act = match m.action() {
+        MotionAction::Down => Some(0u8),
+        MotionAction::Move => Some(1u8),
+        MotionAction::Up | MotionAction::Cancel => Some(2u8),
+        _ => None,
+    };
+    if let Some(a) = act {
+        if osk.touch(a, gx, gy, x) {
+            return;
+        }
+    } else if osk.captured() {
+        return; // extra fingers while typing
+    }
+    let Some(x) = x else { return };
 
     match m.action() {
         MotionAction::Down => {
@@ -194,7 +207,7 @@ fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEve
     }
 }
 
-fn key(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, k: &KeyEvent) -> InputStatus {
+fn key(osk: &mut crate::osk::Osk, st: &mut InputState, x: Option<&XInput>, k: &KeyEvent) -> InputStatus {
     let code = k.key_code();
     let down = match k.action() {
         KeyAction::Down => true,
@@ -204,12 +217,7 @@ fn key(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, k: &KeyEvent) 
 
     if code == Keycode::Back {
         if down {
-            st.kb_visible = !st.kb_visible;
-            if st.kb_visible {
-                app.show_soft_input(true);
-            } else {
-                app.hide_soft_input(true);
-            }
+            osk.toggle();
         }
         return InputStatus::Handled;
     }

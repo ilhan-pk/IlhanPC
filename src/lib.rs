@@ -4,6 +4,7 @@ mod boot;
 mod fb;
 mod input;
 mod keys;
+mod osk;
 mod ui;
 
 use android_activity::{AndroidApp, MainEvent, PollEvent};
@@ -39,6 +40,8 @@ fn android_main(app: AndroidApp) {
     let mut xin: Option<input::XInput> = None;
     let mut inp = input::InputState::new();
     let mut status = ui::StatusUi::new();
+    let mut osk = osk::Osk::new();
+    let mut storage_checked = false;
     let mut running = true;
     let mut last_draw = Instant::now() - FRAME;
     let mut last_try = Instant::now() - Duration::from_secs(1);
@@ -68,6 +71,27 @@ fn android_main(app: AndroidApp) {
         });
 
         let phase = shared.phase.load(Ordering::SeqCst);
+
+        // Ask for access to the phone's storage once (shown to the user as an Android settings page).
+        if !storage_checked && window.is_some() {
+            storage_checked = true;
+            let granted = ui::storage_granted(&app);
+            shared.log(format!("Storage access: {}", if granted { "granted" } else { "NOT granted" }));
+            if !granted {
+                if let Some(p) = &paths {
+                    let marker = p.data.join(".storage_prompted");
+                    if !marker.exists() {
+                        let _ = std::fs::write(&marker, b"1");
+                        shared.log("Opening Android settings: allow storage / 'All files access' for IlhanPC, then come back.");
+                        if let Err(e) = ui::open_storage_settings(&app) {
+                            shared.log(format!("cannot open storage settings: {e}"));
+                        }
+                    } else {
+                        shared.log("Tap STORAGE on this screen to grant storage access.");
+                    }
+                }
+            }
+        }
 
         // Connect to the guest X server (input) and its framebuffer once the desktop is starting.
         if phase == boot::PH_RUN && last_try.elapsed() > Duration::from_millis(500) {
@@ -108,8 +132,12 @@ fn android_main(app: AndroidApp) {
                 (Some(w), Some(f)) => (f.w as f32 / w.width().max(1) as f32, f.h as f32 / w.height().max(1) as f32),
                 _ => (1.0, 1.0),
             };
+            if let Some(f) = &fb {
+                osk.layout(f.w as i32, f.h as i32);
+            }
+            osk.tick(xin.as_ref());
             inp.tick(xin.as_ref(), scale);
-            input::pump(&app, &mut inp, xin.as_ref(), scale);
+            input::pump(&app, &mut inp, xin.as_ref(), scale, &mut osk);
         } else {
             match status.handle(&app, phase == boot::PH_ERROR) {
                 ui::Action::Copy => {
@@ -129,6 +157,13 @@ fn android_main(app: AndroidApp) {
                         std::thread::spawn(move || boot::boot(a, p, s));
                     }
                 }
+                ui::Action::Storage => match ui::open_storage_settings(&app) {
+                    Ok(()) => status.toast("Allow storage access, then come back"),
+                    Err(e) => {
+                        shared.log(format!("cannot open storage settings: {e}"));
+                        status.toast("Cannot open settings");
+                    }
+                },
                 ui::Action::None => {}
             }
         }
@@ -144,11 +179,13 @@ fn android_main(app: AndroidApp) {
         unsafe {
             match (&mut fb, desktop) {
                 (Some(f), true) => {
+                    let mut force = osk.take_dirty();
                     if !bound {
                         f.bind(ptr);
                         bound = true;
+                        force = true;
                     }
-                    f.present(ptr);
+                    f.present(ptr, force, &mut |c| osk.draw(c));
                 }
                 _ => status.draw(ptr, &shared),
             }
