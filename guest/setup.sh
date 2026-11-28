@@ -3,6 +3,17 @@
 set -e
 p() { echo "$1" > /root/.progress; }
 
+# Mobile networks drop connections: retry every network step a few times.
+retry() {
+  n=0
+  until "$@"; do
+    n=$((n + 1))
+    if [ "$n" -ge 6 ]; then return 1; fi
+    echo "network problem, retry $n/5 in 4s..."
+    sleep 4
+  done
+}
+
 p 2
 cat > /etc/apk/repositories <<EOF
 https://dl-cdn.alpinelinux.org/alpine/v3.24/main
@@ -12,16 +23,16 @@ echo "nameserver 1.1.1.1" > /etc/resolv.conf
 echo "nameserver 8.8.8.8" >> /etc/resolv.conf
 
 p 5
-apk update
+retry apk update
 
 # Installed in groups so the progress bar moves.
 p 10
-apk add --no-cache xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-noto-emoji
+retry apk add --no-cache xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-noto-emoji
 p 30
-apk add --no-cache xfce4 xfce4-terminal xfce4-settings
+retry apk add --no-cache xfce4 xfce4-terminal xfce4-settings
 p 70
 # Nice-to-have apps: a missing one must not abort the whole setup.
-apk add --no-cache thunar mousepad adwaita-icon-theme || echo "WARNING: some optional apps could not be installed"
+retry apk add --no-cache thunar mousepad adwaita-icon-theme || echo "WARNING: some optional apps could not be installed"
 p 90
 
 # Smoothness: disable the compositor, screensaver and power manager popups.
