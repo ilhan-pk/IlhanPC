@@ -67,6 +67,7 @@ impl Fb {
 }
 
 /// Simple status screen (before the desktop exists): dark background + progress bar.
+#[allow(dead_code)]
 pub unsafe fn draw_status(win: *mut ANativeWindow, fraction: f32, error: bool) {
     ANativeWindow_setBuffersGeometry(win, 0, 0, WINDOW_FORMAT_RGBA_8888);
     let mut buf: ANativeWindow_Buffer = std::mem::zeroed();

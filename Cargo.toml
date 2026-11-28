@@ -19,6 +19,8 @@ memmap2 = "0.9"
 flate2 = "1"
 tar = "0.4"
 x11rb = { version = "0.13", features = ["xtest"] }
+jni = "0.21"
+font8x8 = { version = "0.3", default-features = false }
 
 [profile.release]
 opt-level = 3
