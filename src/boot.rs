@@ -172,10 +172,10 @@ fn stage_libs(p: &Paths) -> io::Result<()> {
 
 fn extract_rootfs(app: &AndroidApp, dest: &Path) -> io::Result<()> {
     let am = app.asset_manager();
-    let name = CString::new("rootfs.tar.gz").unwrap();
+    let name = CString::new("rootfs.bin").unwrap();
     let mut asset = am
         .open(&name)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "rootfs.tar.gz missing from assets"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "rootfs.bin missing from assets"))?;
     let gz = flate2::read::GzDecoder::new(&mut asset);
     let mut ar = tar::Archive::new(gz);
     ar.set_preserve_permissions(true);

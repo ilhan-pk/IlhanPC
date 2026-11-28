@@ -11,9 +11,9 @@ FILE=$(curl -fsSL "$BASE/latest-releases.yaml" | awk '/file: alpine-minirootfs-.
 [ -n "$FILE" ] || { echo "could not find alpine-minirootfs in $BASE" >&2; exit 1; }
 echo "Using $FILE"
 
-curl -fsSL "$BASE/$FILE" -o "$OUT/rootfs.tar.gz"
+curl -fsSL "$BASE/$FILE" -o "$OUT/rootfs.bin"
 curl -fsSL "$BASE/$FILE.sha256" -o /tmp/rootfs.sha256
 EXPECTED=$(awk '{print $1}' /tmp/rootfs.sha256)
-ACTUAL=$(sha256sum "$OUT/rootfs.tar.gz" | awk '{print $1}')
+ACTUAL=$(sha256sum "$OUT/rootfs.bin" | awk '{print $1}')
 [ "$EXPECTED" = "$ACTUAL" ] || { echo "sha256 mismatch" >&2; exit 1; }
 echo "rootfs OK ($ACTUAL)"

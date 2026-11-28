@@ -18,7 +18,7 @@ android {
     packaging {
         jniLibs { useLegacyPackaging = true }   // extract .so files to disk so libproot.so is executable
     }
-    androidResources { noCompress += ["gz"] }
+    androidResources { noCompress += ["bin"] }
 
     buildTypes {
         release {
