@@ -1,0 +1,30 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "dev.ilhan.pc"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "dev.ilhan.pc"
+        minSdk 26
+        // targetSdk 28 on purpose: Android 10+ (targetSdk >= 29) forbids exec from app data,
+        // which proot-based guests rely on. This app is sideloaded, not for Play Store.
+        targetSdk 28
+        versionCode 1
+        versionName "0.1.0"
+        ndk { abiFilters "arm64-v8a" }
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = true }   // extract .so files to disk so libproot.so is executable
+    }
+    androidResources { noCompress += ["gz"] }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug   // sideload build; replace with your own key for distribution
+            minifyEnabled false
+        }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+}

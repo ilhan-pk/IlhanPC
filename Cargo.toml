@@ -1,0 +1,28 @@
+[package]
+name = "ilhanpc"
+version = "0.1.0"
+edition = "2021"
+description = "Alpine Linux aarch64 + Xfce runner for Android (pure Rust, NDK, no VNC)"
+
+[lib]
+name = "ilhanpc"
+crate-type = ["cdylib"]
+
+[dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+ndk = "0.9"
+ndk-sys = "0.6"
+log = "0.4"
+android_logger = "0.14"
+libc = "0.2"
+memmap2 = "0.9"
+flate2 = "1"
+tar = "0.4"
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
