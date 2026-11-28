@@ -243,7 +243,7 @@ fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
     let mut c = Command::new(p.libdir.join("libproot.so"));
     c.env("PROOT_LOADER", p.libdir.join("libproot-loader.so"))
         .env("PROOT_TMP_DIR", &p.ptmp)
-        .env("LD_LIBRARY_PATH", p.data.join("lib"))
+        .env("LD_LIBRARY_PATH", format!("{}:{}", p.data.join("lib").display(), p.libdir.display()))
         .args(["--link2symlink", "-0", "--kill-on-exit", "-r"])
         .arg(&p.rootfs)
         .args(["-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root"])
