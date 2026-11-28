@@ -30,7 +30,7 @@ pub struct XInput {
 impl XInput {
     pub fn connect(sock: &Path) -> Option<XInput> {
         let s = UnixStream::connect(sock).ok()?;
-        let stream = DefaultStream::from_unix_stream(s).ok()?;
+        let (stream, _) = DefaultStream::from_unix_stream(s).ok()?;
         let conn = RustConnection::connect_to_stream(stream, 0).ok()?;
         let root = conn.setup().roots[0].root;
         Some(XInput { conn, root })
