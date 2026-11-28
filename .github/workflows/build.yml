@@ -32,10 +32,10 @@ jobs:
         run: cargo install cargo-ndk --locked
 
       - name: Alpine 3.24 aarch64 rootfs
-        run: ./scripts/fetch_rootfs.sh
+        run: bash ./scripts/fetch_rootfs.sh
 
       - name: proot + libtalloc (aarch64)
-        run: ./scripts/fetch_proot.sh
+        run: bash ./scripts/fetch_proot.sh
 
       - name: Build Rust lib with the NDK
         env:
