@@ -49,6 +49,8 @@ fn android_main(app: AndroidApp) {
     let mut was_desktop = false;
     let mut x_logged = false;
     let mut frame_cost = Duration::ZERO;
+    let mut frames_posted = 0u32;
+    let mut last_stat = Instant::now();
 
     while running {
         app.poll_events(Some(Duration::from_millis(8)), |ev| {
@@ -195,6 +197,12 @@ fn android_main(app: AndroidApp) {
                     let t0 = Instant::now();
                     if f.present(ptr, force, &mut |c| osk.draw(c)) {
                         frame_cost = t0.elapsed();
+                        frames_posted += 1;
+                    }
+                    if last_stat.elapsed() >= Duration::from_secs(1) {
+                        osk.set_stats(format!("{} fps {} ms", frames_posted, frame_cost.as_millis()));
+                        frames_posted = 0;
+                        last_stat = Instant::now();
                     }
                 }
                 _ => status.draw(ptr, &shared),

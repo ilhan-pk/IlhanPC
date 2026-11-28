@@ -105,6 +105,7 @@ pub struct Osk {
     last_rep: Instant,
     captured: bool,
     dirty: bool,
+    stats: String,
 }
 
 impl Osk {
@@ -123,6 +124,14 @@ impl Osk {
             last_rep: Instant::now(),
             captured: false,
             dirty: true,
+            stats: String::new(),
+        }
+    }
+
+    pub fn set_stats(&mut self, s: String) {
+        if s != self.stats {
+            self.stats = s;
+            self.dirty = true;
         }
     }
 
@@ -288,6 +297,10 @@ impl Osk {
 
     pub fn draw(&self, c: &mut Canvas) {
         unsafe {
+            // Small "fps / draw time" readout, top-right corner.
+            let sw = self.stats.chars().count() as i32 * 8 * 2;
+            c.fill(self.gw - sw - 12, 44, sw + 8, 20, rgb(0x18, 0x18, 0x25));
+            c.text(self.gw - sw - 8, 46, 2, &self.stats, TXT);
             if !self.visible {
                 let (bx, by, bw, bh) = self.btn_rect();
                 c.fill(bx, by, bw, bh, KEY);

@@ -22,6 +22,8 @@ pub const PH_ERROR: u8 = 255;
 const SETUP_SH: &str = include_str!("../guest/setup.sh");
 const START_SH: &str = include_str!("../guest/start.sh");
 const MAX_LOG_LINES: usize = 4000;
+/// Guest screen height cap. Lower = faster/smoother (Android scales it up in hardware), higher = sharper.
+const GUEST_MAX_HEIGHT: u32 = 576;
 
 #[derive(Default)]
 pub struct Shared {
@@ -94,9 +96,9 @@ impl Paths {
     }
 }
 
-/// Guest resolution: cap height at 720 (Android scales it in hardware), keep the display aspect ratio.
+/// Guest resolution: cap the height (Android scales it in hardware), keep the display aspect ratio.
 pub fn guest_size_for(w: u32, h: u32) -> (u32, u32) {
-    let gh = h.min(720).max(240) & !1;
+    let gh = h.min(GUEST_MAX_HEIGHT).max(240) & !1;
     let gw = (((gh as u64 * w as u64) / h.max(1) as u64) as u32).clamp(320, 1920);
     ((gw + 7) & !7, gh)
 }
