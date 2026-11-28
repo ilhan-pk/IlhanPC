@@ -166,7 +166,7 @@ impl Osk {
         self.kb_h() / 5
     }
     fn btn_rect(&self) -> (i32, i32, i32, i32) {
-        (self.gw - 120, self.gh - 56, 110, 46)
+        (self.gw - self.gw / 25 - 120, self.gh - 56, 110, 46)
     }
 
     fn key_rect(&self, i: usize, j: usize) -> (i32, i32, i32, i32) {
@@ -299,8 +299,9 @@ impl Osk {
         unsafe {
             // Small "fps / draw time" readout, top-right corner.
             let sw = self.stats.chars().count() as i32 * 8 * 2;
-            c.fill(self.gw - sw - 12, 44, sw + 8, 20, rgb(0x18, 0x18, 0x25));
-            c.text(self.gw - sw - 8, 46, 2, &self.stats, TXT);
+            let right = self.gw - self.gw / 25;
+            c.fill(right - sw - 8, 44, sw + 8, 20, rgb(0x18, 0x18, 0x25));
+            c.text(right - sw - 4, 46, 2, &self.stats, TXT);
             if !self.visible {
                 let (bx, by, bw, bh) = self.btn_rect();
                 c.fill(bx, by, bw, bh, KEY);

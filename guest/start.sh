@@ -11,6 +11,11 @@ export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export LIBGL_ALWAYS_SOFTWARE=1
 export GDK_BACKEND=x11
 export NO_AT_BRIDGE=1
+# Startup speed: no dconf/gvfs probing (they do not exist here and every GTK app waits for them).
+export GSETTINGS_BACKEND=memory
+export GIO_USE_VFS=local
+export GVFS_DISABLE_FUSE=1
+export GTK_OVERLAY_SCROLLING=0
 mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$XDG_RUNTIME_DIR"
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /tmp/Xvfb_screen0
@@ -40,9 +45,14 @@ cat > "$CONF/xfwm4.xml" <<'XML'
   <property name="general" type="empty">
     <property name="use_compositing" type="bool" value="false"/>
     <property name="vblank_mode" type="string" value="off"/>
-    <property name="box_move" type="bool" value="true"/>
-    <property name="box_resize" type="bool" value="true"/>
+    <property name="box_move" type="bool" value="false"/>
+    <property name="box_resize" type="bool" value="false"/>
     <property name="double_click_action" type="string" value="maximize"/>
+    <property name="show_dock_shadow" type="bool" value="false"/>
+    <property name="show_frame_shadow" type="bool" value="false"/>
+    <property name="show_popup_shadow" type="bool" value="false"/>
+    <property name="snap_to_border" type="bool" value="false"/>
+    <property name="snap_to_windows" type="bool" value="false"/>
     <property name="theme" type="string" value="Default"/>
   </property>
 </channel>
@@ -65,6 +75,11 @@ cat > "$CONF/xsettings.xml" <<'XML'
   </property>
 </channel>
 XML
+
+# One-time font cache rebuild in the background (a stale cache makes every new program slow to start).
+if [ ! -e /root/.fc_done ]; then
+  ( fc-cache -f >/dev/null 2>&1; touch /root/.fc_done ) &
+fi
 
 # Keep the screen alive even if the Xfce session crashes: restart it a few times.
 (

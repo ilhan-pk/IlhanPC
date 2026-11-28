@@ -136,8 +136,10 @@ fn android_main(app: AndroidApp) {
         }
 
         if desktop {
-            let scale = match (&window, &fb) {
-                (Some(w), Some(f)) => (f.w as f32 / w.width().max(1) as f32, f.h as f32 / w.height().max(1) as f32),
+            // The window size recorded before the buffer size was changed (NativeWindow::width() reports the buffer size afterwards).
+            let win_size = *shared.screen.lock().unwrap();
+            let scale = match (win_size, &fb) {
+                (Some((ww, wh)), Some(f)) => (f.w as f32 / ww.max(1) as f32, f.h as f32 / wh.max(1) as f32),
                 _ => (1.0, 1.0),
             };
             if let Some(f) = &fb {
