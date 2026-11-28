@@ -20,7 +20,8 @@ apk add --no-cache xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-n
 p 30
 apk add --no-cache xfce4 xfce4-terminal xfce4-settings
 p 70
-apk add --no-cache thunar mousepad adwaita-icon-theme gtk-engines
+# Nice-to-have apps: a missing one must not abort the whole setup.
+apk add --no-cache thunar mousepad adwaita-icon-theme || echo "WARNING: some optional apps could not be installed"
 p 90
 
 # Smoothness: disable the compositor, screensaver and power manager popups.
