@@ -21,9 +21,19 @@ android {
     }
     androidResources { noCompress += ["bin"] }
 
+    signingConfigs {
+        // Fixed key (kept in the repo) so every build can be installed over the previous one.
+        release {
+            storeFile file("../ilhanpc.keystore")
+            storePassword "ilhanpc123"
+            keyAlias "ilhanpc"
+            keyPassword "ilhanpc123"
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug   // sideload build; replace with your own key for distribution
+            signingConfig signingConfigs.release
             minifyEnabled false
         }
     }
