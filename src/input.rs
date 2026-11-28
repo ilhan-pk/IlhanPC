@@ -11,6 +11,10 @@ use crate::keys;
 use android_activity::input::{InputEvent, KeyAction, KeyEvent, Keycode, MotionAction, MotionEvent};
 use android_activity::{AndroidApp, InputStatus};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::Arc;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
@@ -22,37 +26,110 @@ const LONG_PRESS: Duration = Duration::from_millis(450);
 const MOVE_SLOP: f32 = 14.0;
 const SCROLL_STEP: f32 = 40.0;
 
+enum Cmd {
+    Motion(i16, i16),
+    Button(u8, bool),
+    Key(u8, bool),
+}
+
+/// Handle to the X input worker thread. Sending never blocks the Android main thread:
+/// the worker connects to X, coalesces pointer motion and does all (possibly blocking) socket writes.
 pub struct XInput {
-    conn: RustConnection,
-    root: u32,
+    tx: Sender<Cmd>,
+    ready: Arc<AtomicBool>,
 }
 
 impl XInput {
-    pub fn connect(sock: &Path) -> Option<XInput> {
-        let s = UnixStream::connect(sock).ok()?;
-        let (stream, _) = DefaultStream::from_unix_stream(s).ok()?;
-        let conn = RustConnection::connect_to_stream(stream, 0).ok()?;
-        let root = conn.setup().roots[0].root;
-        Some(XInput { conn, root })
+    pub fn start(sock: PathBuf) -> XInput {
+        let (tx, rx) = channel::<Cmd>();
+        let ready = Arc::new(AtomicBool::new(false));
+        let r2 = ready.clone();
+        std::thread::spawn(move || worker(sock, rx, r2));
+        XInput { tx, ready }
     }
 
-    fn send(&self, t: u8, detail: u8, x: i16, y: i16) {
-        let _ = fake_input(&self.conn, t, detail, 0, self.root, x, y, 0);
-        let _ = self.conn.flush();
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::SeqCst)
     }
+
     fn motion(&self, x: f32, y: f32) {
-        self.send(MOTION_NOTIFY_EVENT, 0, x as i16, y as i16);
+        let _ = self.tx.send(Cmd::Motion(x as i16, y as i16));
     }
     fn button(&self, b: u8, down: bool) {
-        self.send(if down { BUTTON_PRESS_EVENT } else { BUTTON_RELEASE_EVENT }, b, 0, 0);
+        let _ = self.tx.send(Cmd::Button(b, down));
     }
     fn click(&self, b: u8) {
         self.button(b, true);
         self.button(b, false);
     }
     pub fn key(&self, code: u8, down: bool) {
-        self.send(if down { KEY_PRESS_EVENT } else { KEY_RELEASE_EVENT }, code, 0, 0);
+        let _ = self.tx.send(Cmd::Key(code, down));
     }
+}
+
+fn connect(sock: &Path) -> Option<(RustConnection, u32)> {
+    let s = UnixStream::connect(sock).ok()?;
+    let (stream, _) = DefaultStream::from_unix_stream(s).ok()?;
+    let conn = RustConnection::connect_to_stream(stream, 0).ok()?;
+    let root = conn.setup().roots[0].root;
+    Some((conn, root))
+}
+
+fn worker(sock: PathBuf, rx: Receiver<Cmd>, ready: Arc<AtomicBool>) {
+    let (conn, root) = loop {
+        if let Some(c) = connect(&sock) {
+            break c;
+        }
+        if let Err(TryRecvError::Disconnected) = rx.try_recv() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    while rx.try_recv().is_ok() {} // drop input that piled up while connecting
+    ready.store(true, Ordering::SeqCst);
+
+    loop {
+        let first = match rx.recv() {
+            Ok(c) => c,
+            Err(_) => break,
+        };
+        let mut batch = vec![first];
+        while let Ok(c) = rx.try_recv() {
+            batch.push(c);
+        }
+        // Keep only the last of consecutive pointer moves: the server never gets flooded.
+        let mut out: Vec<Cmd> = Vec::with_capacity(batch.len());
+        for c in batch {
+            if matches!(c, Cmd::Motion(..)) && matches!(out.last(), Some(Cmd::Motion(..))) {
+                out.pop();
+            }
+            out.push(c);
+        }
+        let mut had_motion = false;
+        for c in out {
+            match c {
+                Cmd::Motion(x, y) => {
+                    had_motion = true;
+                    let _ = fake_input(&conn, MOTION_NOTIFY_EVENT, 0, 0, root, x, y, 0);
+                }
+                Cmd::Button(b, down) => {
+                    let t = if down { BUTTON_PRESS_EVENT } else { BUTTON_RELEASE_EVENT };
+                    let _ = fake_input(&conn, t, b, 0, root, 0, 0, 0);
+                }
+                Cmd::Key(k, down) => {
+                    let t = if down { KEY_PRESS_EVENT } else { KEY_RELEASE_EVENT };
+                    let _ = fake_input(&conn, t, k, 0, root, 0, 0, 0);
+                }
+            }
+        }
+        if conn.flush().is_err() {
+            break;
+        }
+        if had_motion {
+            std::thread::sleep(Duration::from_millis(8)); // at most ~100 pointer updates per second
+        }
+    }
+    ready.store(false, Ordering::SeqCst);
 }
 
 pub struct InputState {

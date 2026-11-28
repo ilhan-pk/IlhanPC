@@ -47,6 +47,8 @@ fn android_main(app: AndroidApp) {
     let mut last_try = Instant::now() - Duration::from_secs(1);
     let mut bound = false;
     let mut was_desktop = false;
+    let mut x_logged = false;
+    let mut frame_cost = Duration::ZERO;
 
     while running {
         app.poll_events(Some(Duration::from_millis(8)), |ev| {
@@ -98,10 +100,8 @@ fn android_main(app: AndroidApp) {
             last_try = Instant::now();
             if let Some(p) = &paths {
                 if xin.is_none() {
-                    xin = input::XInput::connect(&p.x_socket());
-                    if xin.is_some() {
-                        shared.log("Connected to the X server (input ready)");
-                    }
+                    xin = Some(input::XInput::start(p.x_socket()));
+                    x_logged = false;
                 }
                 if fb.is_none() {
                     fb = fb::Fb::open(&p.xvfb_fb());
@@ -110,6 +110,12 @@ fn android_main(app: AndroidApp) {
                     }
                     bound = false;
                 }
+            }
+        }
+        if let Some(x) = &xin {
+            if x.ready() && !x_logged {
+                x_logged = true;
+                shared.log("Connected to the X server (input ready)");
             }
         }
         if phase != boot::PH_RUN {
@@ -168,7 +174,8 @@ fn android_main(app: AndroidApp) {
             }
         }
 
-        let interval = if desktop { FRAME } else { STATUS_FRAME };
+        // Adaptive pacing: never spend more than ~half the time drawing, so touch input stays responsive.
+        let interval = if desktop { FRAME.max(frame_cost * 2).min(Duration::from_millis(100)) } else { STATUS_FRAME };
         if last_draw.elapsed() < interval {
             continue;
         }
@@ -185,7 +192,10 @@ fn android_main(app: AndroidApp) {
                         bound = true;
                         force = true;
                     }
-                    f.present(ptr, force, &mut |c| osk.draw(c));
+                    let t0 = Instant::now();
+                    if f.present(ptr, force, &mut |c| osk.draw(c)) {
+                        frame_cost = t0.elapsed();
+                    }
                 }
                 _ => status.draw(ptr, &shared),
             }
