@@ -186,7 +186,8 @@ exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-z
   --enable-low-end-device-mode --renderer-process-limit=2 --disable-background-networking --disable-sync \
   --disable-component-update --disable-breakpad --disable-crash-reporter --disable-smooth-scrolling \
   --in-process-gpu --disable-lcd-text --num-raster-threads=2 \
-  --disable-features=TranslateUI,MediaRouter,OptimizationHints,BackForwardCache,CalculateNativeWinOcclusion --force-device-scale-factor=1 "$@"
+  --enable-features=NetworkServiceInProcess2 \
+  --disable-features=TranslateUI,MediaRouter,OptimizationHints,BackForwardCache,CalculateNativeWinOcclusion,AudioServiceOutOfProcess --force-device-scale-factor=1 "$@"
 CHR
   chmod 755 /usr/local/bin/chromium-proot
 fi

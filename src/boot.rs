@@ -303,7 +303,26 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
         if restarts > 5 {
             return Err(io::Error::new(io::ErrorKind::Other, format!("desktop keeps stopping, last status: {status}")));
         }
-        sh.log(format!("Desktop stopped ({status}); Android probably killed it. Restarting ({restarts}/5)..."));
+        {
+            use std::os::unix::process::ExitStatusExt;
+            let mem = fs::read_to_string("/proc/meminfo")
+                .ok()
+                .and_then(|t| t.lines().find(|l| l.starts_with("MemAvailable:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()))
+                .map(|kb| format!("{} MB free", kb / 1024))
+                .unwrap_or_else(|| "memory unknown".into());
+            let why = match status.signal() {
+                Some(9) => "killed by Android (SIGKILL)",
+                Some(_) => "ended by a signal",
+                None => "exited by itself",
+            };
+            sh.log(format!(
+                "Desktop stopped after {}s: {why} [{status}], {mem}. Restarting ({restarts}/5)...",
+                started.elapsed().as_secs()
+            ));
+            if status.signal() == Some(9) {
+                sh.log("Tip: Settings > Developer options > 'Disable child process restrictions' ON, and battery 'Unrestricted' for IlhanPC. Close extra Chromium tabs if memory is low.");
+            }
+        }
         sh.phase.store(PH_START, Ordering::SeqCst);
         std::thread::sleep(Duration::from_secs(2));
     }
