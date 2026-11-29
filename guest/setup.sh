@@ -34,9 +34,13 @@ upd() {
 }
 
 # missing_of <pkgs...>: prints the packages that are not installed yet (local check, no network).
+# A package that was installed successfully once is remembered in /root/.pk (some names are only aliases
+# that apk does not report as installed).
+mkdir -p /root/.pk
 missing_of() {
   have=$(apk info -e "$@" 2>/dev/null)
   for x in "$@"; do
+    [ -e "/root/.pk/$x" ] && continue
     echo "$have" | grep -qx "$x" || echo "$x"
   done
 }
@@ -49,6 +53,7 @@ group() {
   upd || { [ "$req" = 1 ] && return 1; return 0; }
   echo "Installing: $(echo $miss)"
   if retry apk add --no-cache --no-progress $miss; then
+    for x in $miss; do touch "/root/.pk/$x"; done
     CHANGED=1
   elif [ "$req" = 1 ]; then
     return 1
@@ -101,15 +106,12 @@ SHIM
   CHANGED=1
 fi
 
-# Rebuild caches only when packages changed (apk triggers may be skipped under proot).
+# Caches: the quick one now, the slow ones in the background after the desktop has started (see start.sh).
 if [ "$CHANGED" = 1 ] || [ ! -e /root/.caches_done ]; then
   p 92
-  update-mime-database /usr/share/mime 2>/dev/null || true
-  gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
-  glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
-  for d in /usr/share/icons/*; do gtk-update-icon-cache -f -t "$d" 2>/dev/null || true; done
-  echo "icon themes: $(ls /usr/share/icons 2>/dev/null | tr '\n' ' ')"
-  touch /root/.caches_done
+  echo "Updating mime database..."
+  timeout 120 update-mime-database /usr/share/mime 2>/dev/null || true
+  touch /root/.need_caches
 fi
 
 # Chromium launcher + menu entry (cheap, always refreshed).

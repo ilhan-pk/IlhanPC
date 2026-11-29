@@ -158,6 +158,19 @@ CHR
   chmod 755 /usr/local/bin/chromium-proot
 fi
 
+# Slow caches (installed packages changed): rebuilt in the background so they never delay the desktop.
+if [ -e /root/.need_caches ]; then
+  (
+    echo "Updating icon/schema caches in the background..."
+    timeout 300 glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1
+    timeout 300 gdk-pixbuf-query-loaders --update-cache >/dev/null 2>&1
+    for d in /usr/share/icons/*; do timeout 600 gtk-update-icon-cache -t "$d" >/dev/null 2>&1; done
+    rm -f /root/.need_caches
+    touch /root/.caches_done
+    echo "Caches updated"
+  ) &
+fi
+
 # One-time font cache rebuild in the background (a stale cache makes every new program slow to start).
 if [ ! -e /root/.fc_done ]; then
   ( fc-cache -f >/dev/null 2>&1; touch /root/.fc_done ) &
