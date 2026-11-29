@@ -116,12 +116,10 @@ sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & }
 cleanup() { pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
 trap cleanup EXIT
 
-# Plain background colour: no xfdesktop (it was sometimes left black, and it re-scans files all the time).
-if command -v xsetroot >/dev/null 2>&1; then
-  xsetroot -solid '#1e6f8c' -cursor_name left_ptr
-else
-  sup xfdesktop
-fi
+# Wallpaper and desktop icons come from xfdesktop; it restarts by itself if it ever dies.
+# The plain colour only shows for the first second until xfdesktop has painted.
+command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#1e6f8c' -cursor_name left_ptr
+sup xfdesktop
 sleep 1
 sup xfsettingsd --no-daemon
 sup xfce4-panel --disable-wm-check
@@ -132,6 +130,14 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 16 2>/dev/
 wait $WM
 SES
 chmod 755 /root/session.sh
+
+# Desktop icons (launchers must be executable to show up).
+mkdir -p /root/Desktop
+for f in xfce4-terminal thunar mousepad; do
+  [ -f "/usr/share/applications/$f.desktop" ] && [ ! -e "/root/Desktop/$f.desktop" ] && cp "/usr/share/applications/$f.desktop" /root/Desktop/
+done
+[ -f /usr/local/share/applications/chromium.desktop ] && cp /usr/local/share/applications/chromium.desktop /root/Desktop/
+chmod 755 /root/Desktop/*.desktop 2>/dev/null
 
 # Optional Windows (.exe) support: menu entry that runs the setup script in a terminal.
 mkdir -p /usr/local/share/applications
