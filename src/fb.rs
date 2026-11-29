@@ -36,6 +36,13 @@ impl Fb {
     /// Make the Android surface the same size as the guest screen; the system compositor scales it in hardware.
     pub unsafe fn bind(&self, win: *mut ANativeWindow) {
         ANativeWindow_setBuffersGeometry(win, self.w as i32, self.h as i32, WINDOW_FORMAT_RGBA_8888);
+        // Ask for the highest refresh rate (90/120 Hz phones) - API 30+, looked up at runtime.
+        type SetRate = unsafe extern "C" fn(*mut ANativeWindow, f32, i8) -> i32;
+        let sym = libc::dlsym(libc::RTLD_DEFAULT, b"ANativeWindow_setFrameRate\0".as_ptr() as *const libc::c_char);
+        if !sym.is_null() {
+            let f: SetRate = std::mem::transmute::<*mut libc::c_void, SetRate>(sym);
+            f(win, 120.0, 0);
+        }
     }
 
     /// Returns true if a frame was posted. Does nothing when the guest screen did not change and `force` is false.

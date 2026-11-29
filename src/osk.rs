@@ -24,6 +24,14 @@ enum Kind {
     Alt,
     Win,
     Hide,
+    Copy,
+    Paste,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum OskAction {
+    Copy,
+    Paste,
 }
 
 struct Key {
@@ -82,7 +90,9 @@ fn rows() -> Vec<Vec<Key>> {
         md("Ctrl", 29, 1.25, Kind::Ctrl),
         md("Win", 125, 1.25, Kind::Win),
         md("Alt", 56, 1.25, Kind::Alt),
-        k("Space", "Space", 57, 5.75),
+        k("Space", "Space", 57, 3.25),
+        md("Copy", 0, 1.25, Kind::Copy),
+        md("Paste", 0, 1.25, Kind::Paste),
         k("Esc", "Esc", 1, 1.25),
         rep("<", 105, 1.0),
         rep("v", 108, 1.0),
@@ -106,6 +116,9 @@ pub struct Osk {
     captured: bool,
     dirty: bool,
     stats: String,
+    action: Option<OskAction>,
+    note: String,
+    note_until: Instant,
 }
 
 impl Osk {
@@ -125,7 +138,21 @@ impl Osk {
             captured: false,
             dirty: true,
             stats: String::new(),
+            action: None,
+            note: String::new(),
+            note_until: Instant::now(),
         }
+    }
+
+    pub fn take_action(&mut self) -> Option<OskAction> {
+        self.action.take()
+    }
+
+    /// Short message next to the fps readout (e.g. "Copied").
+    pub fn flash(&mut self, s: &str) {
+        self.note = s.to_string();
+        self.note_until = Instant::now() + Duration::from_millis(2000);
+        self.dirty = true;
     }
 
     pub fn set_stats(&mut self, s: String) {
@@ -165,8 +192,11 @@ impl Osk {
     fn row_h(&self) -> i32 {
         self.kb_h() / 5
     }
-    fn btn_rect(&self) -> (i32, i32, i32, i32) {
-        (self.gw - self.gw / 25 - 120, self.gh - 56, 110, 46)
+    /// Buttons shown while the keyboard is hidden: 0 = KEY, 1 = PASTE, 2 = COPY (right to left).
+    fn btn_rect(&self, i: i32) -> (i32, i32, i32, i32) {
+        let w = if i == 0 { 110 } else { 130 };
+        let right = self.gw - self.gw / 25 - 10 - [0, 120, 260][i as usize];
+        (right - w, self.gh - 56, w, 46)
     }
 
     fn key_rect(&self, i: usize, j: usize) -> (i32, i32, i32, i32) {
@@ -194,6 +224,8 @@ impl Osk {
         let (kind, code) = (self.rows[i][j].kind, self.rows[i][j].code);
         match kind {
             Kind::Hide => self.visible = false,
+            Kind::Copy => self.action = Some(OskAction::Copy),
+            Kind::Paste => self.action = Some(OskAction::Paste),
             Kind::Shift => {
                 self.shift = !self.shift;
                 xin.key(code, self.shift);
@@ -260,12 +292,18 @@ impl Osk {
                         return true;
                     }
                 } else {
-                    let (bx, by, bw, bh) = self.btn_rect();
-                    if x >= bx as f32 && x < (bx + bw) as f32 && y >= by as f32 && y < (by + bh) as f32 {
-                        self.visible = true;
-                        self.dirty = true;
-                        self.captured = true;
-                        return true;
+                    for i in 0..3 {
+                        let (bx, by, bw, bh) = self.btn_rect(i);
+                        if x >= bx as f32 && x < (bx + bw) as f32 && y >= by as f32 && y < (by + bh) as f32 {
+                            match i {
+                                0 => self.visible = true,
+                                1 => self.action = Some(OskAction::Paste),
+                                _ => self.action = Some(OskAction::Copy),
+                            }
+                            self.dirty = true;
+                            self.captured = true;
+                            return true;
+                        }
                     }
                 }
                 false
@@ -285,6 +323,10 @@ impl Osk {
 
     /// Key repeat for Backspace / arrows / Del.
     pub fn tick(&mut self, xin: Option<&XInput>) {
+        if !self.note.is_empty() && Instant::now() >= self.note_until {
+            self.note.clear();
+            self.dirty = true;
+        }
         if let (Some((i, j)), Some(x)) = (self.held, xin) {
             let key = &self.rows[i][j];
             if key.repeat && self.held_at.elapsed() > Duration::from_millis(400) && self.last_rep.elapsed() > Duration::from_millis(45) {
@@ -302,10 +344,18 @@ impl Osk {
             let right = self.gw - self.gw / 25;
             c.fill(right - sw - 8, 44, sw + 8, 20, rgb(0x18, 0x18, 0x25));
             c.text(right - sw - 4, 46, 2, &self.stats, TXT);
+            if !self.note.is_empty() && Instant::now() < self.note_until {
+                let nw = self.note.chars().count() as i32 * 16;
+                c.fill(right - sw - 24 - nw, 44, nw + 12, 20, MOD_ON);
+                c.text(right - sw - 18 - nw, 46, 2, &self.note, TXT_DARK);
+            }
             if !self.visible {
-                let (bx, by, bw, bh) = self.btn_rect();
-                c.fill(bx, by, bw, bh, KEY);
-                c.text(bx + (bw - 3 * 16) / 2, by + (bh - 16) / 2, 2, "KEY", TXT);
+                for (i, label) in ["KEY", "PASTE", "COPY"].iter().enumerate() {
+                    let (bx, by, bw, bh) = self.btn_rect(i as i32);
+                    c.fill(bx, by, bw, bh, KEY);
+                    let tw = label.chars().count() as i32 * 16;
+                    c.text(bx + (bw - tw) / 2, by + (bh - 16) / 2, 2, label, TXT);
+                }
                 return;
             }
             c.fill(0, self.top(), self.gw, self.kb_h(), PANEL);

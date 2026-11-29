@@ -64,6 +64,40 @@ gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 for d in /usr/share/icons/*; do gtk-update-icon-cache -f -t "$d" 2>/dev/null || true; done
 echo "icon themes: $(ls /usr/share/icons 2>/dev/null | tr '\n' ' ')"
+p 84
+# Everyday desktop tools, one by one so a missing package never aborts the setup.
+for pkg in xfce4-taskmanager ristretto xarchiver nano htop curl wget git; do
+  retry apk add --no-cache $pkg || echo "WARNING: $pkg could not be installed"
+done
+
+# Chromium web browser (large download). proot has no sandbox support, so it needs --no-sandbox.
+p 88
+if retry apk add --no-cache chromium; then
+  cat > /usr/local/bin/chromium-proot <<'CHR'
+#!/bin/sh
+exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote --no-first-run \
+  --disable-features=TranslateUI,MediaRouter --renderer-process-limit=2 --force-device-scale-factor=1 "$@"
+CHR
+  chmod 755 /usr/local/bin/chromium-proot
+  mkdir -p /usr/local/share/applications /root/Desktop
+  cat > /usr/local/share/applications/chromium.desktop <<'DSK'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chromium
+GenericName=Web Browser
+Exec=/usr/local/bin/chromium-proot %U
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+DSK
+  cp /usr/local/share/applications/chromium.desktop /root/Desktop/chromium.desktop
+  chmod 755 /root/Desktop/chromium.desktop
+  update-desktop-database /usr/local/share/applications 2>/dev/null || true
+else
+  echo "WARNING: Chromium could not be installed (run: apk add chromium)"
+fi
 p 90
 
 # Smoothness: disable the compositor, screensaver and power manager popups.
@@ -81,4 +115,4 @@ cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml <<'EOF'
 EOF
 
 p 100
-touch /root/.setup_v2
+touch /root/.setup_v3

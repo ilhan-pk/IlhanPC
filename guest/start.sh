@@ -16,6 +16,9 @@ export GSETTINGS_BACKEND=memory
 export GIO_USE_VFS=local
 export GVFS_DISABLE_FUSE=1
 export GTK_OVERLAY_SCROLLING=0
+export GTK_A11Y=none
+export XDG_CACHE_HOME=/root/.cache
+export MOZ_ENABLE_WAYLAND=0
 mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$XDG_RUNTIME_DIR"
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /tmp/Xvfb_screen0
@@ -45,8 +48,8 @@ cat > "$CONF/xfwm4.xml" <<'XML'
   <property name="general" type="empty">
     <property name="use_compositing" type="bool" value="false"/>
     <property name="vblank_mode" type="string" value="off"/>
-    <property name="box_move" type="bool" value="false"/>
-    <property name="box_resize" type="bool" value="false"/>
+    <property name="box_move" type="bool" value="true"/>
+    <property name="box_resize" type="bool" value="true"/>
     <property name="double_click_action" type="string" value="maximize"/>
     <property name="show_dock_shadow" type="bool" value="false"/>
     <property name="show_frame_shadow" type="bool" value="false"/>

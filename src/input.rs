@@ -14,11 +14,15 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
+use x11rb::protocol::xproto::{
+    convert_selection, create_window, get_property, intern_atom, AtomEnum, CreateWindowAux, WindowClass, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT,
+    KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT,
+};
+use x11rb::protocol::Event;
 use x11rb::protocol::xtest::fake_input;
 use x11rb::rust_connection::{DefaultStream, RustConnection};
 
@@ -30,6 +34,8 @@ enum Cmd {
     Motion(i16, i16),
     Button(u8, bool),
     Key(u8, bool),
+    Text(String),
+    GetClip,
 }
 
 /// Handle to the X input worker thread. Sending never blocks the Android main thread:
@@ -37,6 +43,7 @@ enum Cmd {
 pub struct XInput {
     tx: Sender<Cmd>,
     ready: Arc<AtomicBool>,
+    clip: Arc<Mutex<Option<String>>>,
 }
 
 impl XInput {
@@ -44,8 +51,24 @@ impl XInput {
         let (tx, rx) = channel::<Cmd>();
         let ready = Arc::new(AtomicBool::new(false));
         let r2 = ready.clone();
-        std::thread::spawn(move || worker(sock, rx, r2));
-        XInput { tx, ready }
+        let clip = Arc::new(Mutex::new(None));
+        let c2 = clip.clone();
+        std::thread::spawn(move || worker(sock, rx, r2, c2));
+        XInput { tx, ready, clip }
+    }
+
+    /// Type text into the focused guest window (used to paste the Android clipboard).
+    pub fn type_text(&self, s: String) {
+        let _ = self.tx.send(Cmd::Text(s));
+    }
+
+    /// Ask the guest for its clipboard text; fetch it later with `take_clip`.
+    pub fn request_clip(&self) {
+        let _ = self.tx.send(Cmd::GetClip);
+    }
+
+    pub fn take_clip(&self) -> Option<String> {
+        self.clip.lock().ok().and_then(|mut g| g.take())
     }
 
     pub fn ready(&self) -> bool {
@@ -75,7 +98,7 @@ fn connect(sock: &Path) -> Option<(RustConnection, u32)> {
     Some((conn, root))
 }
 
-fn worker(sock: PathBuf, rx: Receiver<Cmd>, ready: Arc<AtomicBool>) {
+fn worker(sock: PathBuf, rx: Receiver<Cmd>, ready: Arc<AtomicBool>, clip: Arc<Mutex<Option<String>>>) {
     let (conn, root) = loop {
         if let Some(c) = connect(&sock) {
             break c;
@@ -120,16 +143,79 @@ fn worker(sock: PathBuf, rx: Receiver<Cmd>, ready: Arc<AtomicBool>) {
                     let t = if down { KEY_PRESS_EVENT } else { KEY_RELEASE_EVENT };
                     let _ = fake_input(&conn, t, k, 0, root, 0, 0, 0);
                 }
+                Cmd::Text(s) => {
+                    for (n, ch) in s.chars().enumerate() {
+                        if let Some((k, shift)) = keys::ascii(ch) {
+                            if shift {
+                                let _ = fake_input(&conn, KEY_PRESS_EVENT, keys::X_SHIFT, 0, root, 0, 0, 0);
+                            }
+                            let _ = fake_input(&conn, KEY_PRESS_EVENT, k, 0, root, 0, 0, 0);
+                            let _ = fake_input(&conn, KEY_RELEASE_EVENT, k, 0, root, 0, 0, 0);
+                            if shift {
+                                let _ = fake_input(&conn, KEY_RELEASE_EVENT, keys::X_SHIFT, 0, root, 0, 0, 0);
+                            }
+                        }
+                        if n % 40 == 39 {
+                            let _ = conn.flush();
+                            std::thread::sleep(Duration::from_millis(15)); // let the focused app keep up
+                        }
+                    }
+                }
+                Cmd::GetClip => {
+                    let text = read_selection(&conn, root).unwrap_or_default();
+                    if let Ok(mut g) = clip.lock() {
+                        *g = Some(text);
+                    }
+                }
             }
         }
         if conn.flush().is_err() {
             break;
         }
         if had_motion {
-            std::thread::sleep(Duration::from_millis(8)); // at most ~100 pointer updates per second
+            std::thread::sleep(Duration::from_millis(3)); // at most ~300 pointer updates per second
         }
     }
     ready.store(false, Ordering::SeqCst);
+}
+
+/// Read the guest clipboard (CLIPBOARD, then PRIMARY = selected text) as UTF-8 text.
+fn read_selection(conn: &RustConnection, root: u32) -> Option<String> {
+    let win = conn.generate_id().ok()?;
+    create_window(conn, 0, win, root, 0, 0, 1, 1, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new()).ok()?;
+    let utf8 = intern_atom(conn, false, b"UTF8_STRING").ok()?.reply().ok()?.atom;
+    let prop = intern_atom(conn, false, b"ILHANPC_CLIP").ok()?.reply().ok()?.atom;
+    let mut result = None;
+    for name in [&b"CLIPBOARD"[..], &b"PRIMARY"[..]] {
+        let sel = intern_atom(conn, false, name).ok()?.reply().ok()?.atom;
+        convert_selection(conn, win, sel, utf8, prop, 0).ok()?;
+        conn.flush().ok()?;
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(600) {
+            match conn.poll_for_event() {
+                Ok(Some(Event::SelectionNotify(e))) => {
+                    if e.property != 0 {
+                        if let Ok(r) = get_property(conn, true, win, prop, AtomEnum::ANY, 0, 1 << 20).ok()?.reply() {
+                            let t = String::from_utf8_lossy(&r.value).to_string();
+                            if !t.is_empty() {
+                                result = Some(t);
+                            }
+                        }
+                    }
+                    break;
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+                Err(_) => break,
+            }
+        }
+        if result.is_some() {
+            break;
+        }
+    }
+    let _ = x11rb::protocol::xproto::destroy_window(conn, win);
+    let _ = conn.flush();
+    result
 }
 
 pub struct InputState {

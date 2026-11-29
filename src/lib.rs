@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const FRAME: Duration = Duration::from_millis(16); // desktop: up to ~60 fps, unchanged frames are skipped
+const FRAME: Duration = Duration::from_millis(7); // desktop: up to ~140 fps (matches 90/120 Hz phones), unchanged frames are skipped
 const STATUS_FRAME: Duration = Duration::from_millis(100); // status/log screen
 
 #[no_mangle]
@@ -53,7 +53,7 @@ fn android_main(app: AndroidApp) {
     let mut last_stat = Instant::now();
 
     while running {
-        app.poll_events(Some(Duration::from_millis(8)), |ev| {
+        app.poll_events(Some(Duration::from_millis(if was_desktop { 2 } else { 8 })), |ev| {
             if let PollEvent::Main(m) = ev {
                 match m {
                     MainEvent::InitWindow { .. } => {
@@ -148,6 +148,39 @@ fn android_main(app: AndroidApp) {
             osk.tick(xin.as_ref());
             inp.tick(xin.as_ref(), scale);
             input::pump(&app, &mut inp, xin.as_ref(), scale, &mut osk);
+
+            // Clipboard buttons: Android clipboard -> typed into the guest, guest clipboard/selection -> Android.
+            match osk.take_action() {
+                Some(osk::OskAction::Paste) => match ui::paste_from_clipboard(&app) {
+                    Ok(t) if !t.is_empty() => {
+                        if let Some(x) = &xin {
+                            x.type_text(t);
+                        }
+                        osk.flash("Pasted");
+                    }
+                    Ok(_) => osk.flash("Clipboard empty"),
+                    Err(_) => osk.flash("Paste failed"),
+                },
+                Some(osk::OskAction::Copy) => {
+                    if let Some(x) = &xin {
+                        x.request_clip();
+                        osk.flash("Copying...");
+                    }
+                }
+                None => {}
+            }
+            if let Some(x) = &xin {
+                if let Some(t) = x.take_clip() {
+                    if t.is_empty() {
+                        osk.flash("Nothing to copy");
+                    } else {
+                        match ui::copy_to_clipboard(&app, &t) {
+                            Ok(()) => osk.flash("Copied"),
+                            Err(_) => osk.flash("Copy failed"),
+                        }
+                    }
+                }
+            }
         } else {
             match status.handle(&app, phase == boot::PH_ERROR) {
                 ui::Action::Copy => {

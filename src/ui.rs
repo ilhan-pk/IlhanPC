@@ -327,7 +327,7 @@ pub fn copy_to_clipboard(app: &AndroidApp, text: &str) -> Result<(), String> {
         let cm = env
             .call_method(activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[JValue::Object(&name)])?
             .l()?;
-        let label = env.new_string("IlhanPC log")?;
+        let label = env.new_string("IlhanPC")?;
         let body = env.new_string(text)?;
         let clip = env
             .call_static_method(
@@ -339,6 +339,37 @@ pub fn copy_to_clipboard(app: &AndroidApp, text: &str) -> Result<(), String> {
             .l()?;
         env.call_method(&cm, "setPrimaryClip", "(Landroid/content/ClipData;)V", &[JValue::Object(&clip)])?;
         Ok(())
+    })
+}
+
+/// Read the text on the Android clipboard (empty string if there is none).
+pub fn paste_from_clipboard(app: &AndroidApp) -> Result<String, String> {
+    use jni::objects::{JObject, JString, JValue};
+    jni_run(app, |env, activity| {
+        let name = env.new_string("clipboard")?;
+        let cm = env
+            .call_method(activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[JValue::Object(&name)])?
+            .l()?;
+        let clip = env.call_method(&cm, "getPrimaryClip", "()Landroid/content/ClipData;", &[])?.l()?;
+        if clip.is_null() {
+            return Ok(String::new());
+        }
+        let count = env.call_method(&clip, "getItemCount", "()I", &[])?.i()?;
+        if count < 1 {
+            return Ok(String::new());
+        }
+        let item = env.call_method(&clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", &[JValue::Int(0)])?.l()?;
+        let ctx: JObject = unsafe { JObject::from_raw(activity.as_raw()) };
+        let cs = env
+            .call_method(&item, "coerceToText", "(Landroid/content/Context;)Ljava/lang/CharSequence;", &[JValue::Object(&ctx)])?
+            .l()?;
+        if cs.is_null() {
+            return Ok(String::new());
+        }
+        let st = env.call_method(&cs, "toString", "()Ljava/lang/String;", &[])?.l()?;
+        let js = JString::from(st);
+        let r: String = env.get_string(&js)?.into();
+        Ok(r)
     })
 }
 

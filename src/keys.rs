@@ -60,3 +60,30 @@ pub fn map(k: Keycode) -> Option<(u8, bool)> {
 }
 
 pub const X_SHIFT: u8 = 42 + 8;
+
+/// US-layout ASCII character -> (x_keycode, needs_shift), used to paste text by typing it.
+pub fn ascii(c: char) -> Option<(u8, bool)> {
+    const LOW: [&str; 4] = ["`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./"];
+    const UP: [&str; 4] = ["~!@#$%^&*()_+", "QWERTYUIOP{}|", "ASDFGHJKL:\"", "ZXCVBNM<>?"];
+    const EV: [&[u8]; 4] = [
+        &[41, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+        &[16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 43],
+        &[30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40],
+        &[44, 45, 46, 47, 48, 49, 50, 51, 52, 53],
+    ];
+    match c {
+        ' ' => return Some((57 + 8, false)),
+        '\n' => return Some((28 + 8, false)),
+        '\t' => return Some((15 + 8, false)),
+        _ => {}
+    }
+    for r in 0..4 {
+        if let Some(i) = LOW[r].chars().position(|x| x == c) {
+            return Some((EV[r][i] + 8, false));
+        }
+        if let Some(i) = UP[r].chars().position(|x| x == c) {
+            return Some((EV[r][i] + 8, true));
+        }
+    }
+    None
+}
