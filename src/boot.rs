@@ -21,6 +21,8 @@ pub const PH_ERROR: u8 = 255;
 
 const SETUP_SH: &str = include_str!("../guest/setup.sh");
 const START_SH: &str = include_str!("../guest/start.sh");
+const WINE_SH: &str = include_str!("../guest/wine-setup.sh");
+const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Alpine as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
 /// Guest screen height cap. Lower = faster/smoother (Android scales it up in hardware), higher = sharper.
 const GUEST_MAX_HEIGHT: u32 = 576;
@@ -167,8 +169,20 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     let _ = fs::create_dir_all(p.rootfs.join("sdcard"));
     fs::write(p.rootfs.join("root/setup.sh"), SETUP_SH)?;
     fs::write(p.rootfs.join("root/start.sh"), START_SH)?;
+    // Optional Windows (.exe) support script, inside Alpine and in the phone's shared storage folder.
+    let _ = fs::create_dir_all(p.rootfs.join("usr/local/bin"));
+    let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-wine-setup"), WINE_SH);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-wine-setup"), fs::Permissions::from_mode(0o755));
+    }
+    let shared = Path::new("/storage/emulated/0/IlhanPC");
+    if fs::create_dir_all(shared).is_ok() {
+        let _ = fs::write(shared.join("setup-wine.sh"), WINE_SH);
+        let _ = fs::write(shared.join("README.txt"), SHARED_README);
+    }
 
-    if !p.rootfs.join("root/.setup_v5").exists() {
+    if !p.rootfs.join("root/.setup_v7").exists() {
         sh.phase.store(PH_INSTALL, Ordering::SeqCst);
         sh.log("Installing Xfce desktop with apk (needs internet, a few minutes)...");
         let mut child = proot(p, sh, &["/bin/sh", "/root/setup.sh"])?;
@@ -209,23 +223,39 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     *sh.guest_size.lock().unwrap() = Some((w, h));
 
     sh.log(format!("Starting Xvfb + Xfce at {w}x{h}..."));
-    // Remove leftovers from a previous run so we never map a stale framebuffer.
-    let _ = fs::remove_file(p.xvfb_fb());
-    let _ = fs::remove_file(p.x_socket());
     let (ws, hs) = (w.to_string(), h.to_string());
-    let mut desktop = proot(p, sh, &["/bin/sh", "/root/start.sh", &ws, &hs])?;
-    sh.phase.store(PH_RUN, Ordering::SeqCst);
-
+    let mut restarts = 0u32;
     loop {
-        if sh.quit.load(Ordering::SeqCst) {
-            let _ = desktop.kill();
-            let _ = desktop.wait();
-            return Ok(());
+        // Remove leftovers from a previous run so we never map a stale framebuffer.
+        let _ = fs::remove_file(p.xvfb_fb());
+        let _ = fs::remove_file(p.x_socket());
+        let mut desktop = proot(p, sh, &["/bin/sh", "/root/start.sh", &ws, &hs])?;
+        sh.phase.store(PH_RUN, Ordering::SeqCst);
+        let started = std::time::Instant::now();
+
+        let status = loop {
+            if sh.quit.load(Ordering::SeqCst) {
+                let _ = desktop.kill();
+                let _ = desktop.wait();
+                return Ok(());
+            }
+            if let Some(st) = desktop.try_wait()? {
+                break st;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        };
+
+        // Android sometimes kills child processes (memory pressure / phantom-process limit): start the desktop again.
+        if started.elapsed() > Duration::from_secs(30) {
+            restarts = 0;
         }
-        if let Some(st) = desktop.try_wait()? {
-            return Err(io::Error::new(io::ErrorKind::Other, format!("desktop exited, status: {st}")));
+        restarts += 1;
+        if restarts > 5 {
+            return Err(io::Error::new(io::ErrorKind::Other, format!("desktop keeps stopping, last status: {status}")));
         }
-        std::thread::sleep(Duration::from_millis(300));
+        sh.log(format!("Desktop stopped ({status}); Android probably killed it. Restarting ({restarts}/5)..."));
+        sh.phase.store(PH_START, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_secs(2));
     }
 }
 
@@ -261,6 +291,25 @@ fn extract_rootfs(app: &AndroidApp, dest: &Path, sh: &Shared) -> io::Result<usiz
     Ok(n)
 }
 
+/// Bit mask of the fastest CPU cores (big / prime cores on big.LITTLE phones), or 0 when it cannot be determined.
+fn fast_core_mask() -> u64 {
+    let freqs: Vec<(usize, u64)> = (0..64usize)
+        .filter_map(|i| {
+            let f = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{i}/cpufreq/cpuinfo_max_freq")).ok()?;
+            Some((i, f.trim().parse::<u64>().ok()?))
+        })
+        .collect();
+    let max = freqs.iter().map(|x| x.1).max().unwrap_or(0);
+    if max == 0 {
+        return 0;
+    }
+    let fast: Vec<usize> = freqs.iter().filter(|x| x.1 * 4 >= max * 3).map(|x| x.0).collect();
+    if fast.len() < 3 || fast.len() == freqs.len() {
+        return 0; // too few fast cores to be worth restricting, or all cores are equal
+    }
+    fast.iter().fold(0u64, |m, &i| m | (1u64 << i))
+}
+
 fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
     sh.log(format!("$ proot ... {}", cmd.join(" ")));
     // Phone storage inside the guest as /sdcard (needs the storage permission in Android).
@@ -292,6 +341,18 @@ fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Run the whole guest (Xvfb, desktop, apps) on the fastest cores instead of whatever the scheduler picks.
+    let mask = fast_core_mask();
+    if mask != 0 {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            c.pre_exec(move || {
+                libc::sched_setaffinity(0, 8, &mask as *const u64 as *const libc::cpu_set_t);
+                Ok(())
+            });
+        }
+        sh.log(format!("Guest pinned to fast CPU cores (mask {mask:#x})"));
+    }
     let mut child = c
         .spawn()
         .map_err(|e| io::Error::new(e.kind(), format!("cannot start proot ({}): {e}", p.libdir.join("libproot.so").display())))?;
@@ -320,6 +381,11 @@ fn pump<R: Read + Send + 'static>(mut r: R, sh: Arc<Shared>, mut file: Option<Fi
                 if b == b'\n' || b == b'\r' {
                     if !line.is_empty() {
                         let s = String::from_utf8_lossy(&line).to_string();
+                        // Harmless GLib/proot warnings that appear hundreds of times: not worth the log space or time.
+                        if s.contains("faccessat doesn't support") || s.contains("SESSION_MANAGER") {
+                            line.clear();
+                            continue;
+                        }
                         if let Some(f) = file.as_mut() {
                             let _ = writeln!(f, "{s}");
                         }

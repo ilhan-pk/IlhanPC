@@ -21,6 +21,11 @@ const STATUS_FRAME: Duration = Duration::from_millis(100); // status/log screen
 fn android_main(app: AndroidApp) {
     android_logger::init_once(android_logger::Config::default().with_max_level(LevelFilter::Info).with_tag("IlhanPC"));
 
+    // Render/input thread gets a higher scheduling priority (silently ignored if the system refuses).
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS as _, libc::gettid() as _, -8);
+    }
+
     let shared = Arc::new(boot::Shared::default());
     let paths = match boot::Paths::new(&app) {
         Ok(p) => Some(p),
@@ -53,7 +58,7 @@ fn android_main(app: AndroidApp) {
     let mut last_stat = Instant::now();
 
     while running {
-        app.poll_events(Some(Duration::from_millis(if was_desktop { 2 } else { 8 })), |ev| {
+        app.poll_events(Some(Duration::from_millis(if window.is_none() { 250 } else if was_desktop { 2 } else { 8 })), |ev| {
             if let PollEvent::Main(m) = ev {
                 match m {
                     MainEvent::InitWindow { .. } => {

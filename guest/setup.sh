@@ -16,8 +16,8 @@ retry() {
 
 p 2
 cat > /etc/apk/repositories <<EOF
-https://dl-cdn.alpinelinux.org/alpine/v3.24/main
-https://dl-cdn.alpinelinux.org/alpine/v3.24/community
+http://dl-cdn.alpinelinux.org/alpine/v3.24/main
+http://dl-cdn.alpinelinux.org/alpine/v3.24/community
 EOF
 echo "nameserver 1.1.1.1" > /etc/resolv.conf
 echo "nameserver 8.8.8.8" >> /etc/resolv.conf
@@ -27,15 +27,15 @@ retry apk update
 
 # Installed in groups so the progress bar moves.
 p 10
-retry apk add --no-cache xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-noto-emoji
+retry apk add --no-cache --no-progress xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-noto-emoji
 p 30
-retry apk add --no-cache xfce4 xfce4-terminal xfce4-settings
+retry apk add --no-cache --no-progress xfce4 xfce4-terminal xfce4-settings
 p 70
 # Nice-to-have apps: a missing one must not abort the whole setup.
-retry apk add --no-cache thunar mousepad adwaita-icon-theme || echo "WARNING: some optional apps could not be installed"
+retry apk add --no-cache --no-progress thunar mousepad adwaita-icon-theme || echo "WARNING: some optional apps could not be installed"
 p 80
 # Icon theme, mime database and xrdb (xfce4-panel aborts without an icon theme).
-retry apk add --no-cache xrdb adwaita-icon-theme hicolor-icon-theme shared-mime-info
+retry apk add --no-cache --no-progress xrdb adwaita-icon-theme hicolor-icon-theme shared-mime-info
 
 # proot cannot create namespaces, so glycin's bubblewrap sandbox (used by gdk-pixbuf to load every icon)
 # fails and Xfce aborts. Replace bwrap with a shim that just runs the command without a sandbox.
@@ -66,13 +66,13 @@ for d in /usr/share/icons/*; do gtk-update-icon-cache -f -t "$d" 2>/dev/null || 
 echo "icon themes: $(ls /usr/share/icons 2>/dev/null | tr '\n' ' ')"
 p 84
 # Everyday desktop tools, one by one so a missing package never aborts the setup.
-for pkg in openbox xfce4-taskmanager ristretto xarchiver galculator zathura zathura-pdf-mupdf mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git; do
-  retry apk add --no-cache $pkg || echo "WARNING: $pkg could not be installed"
+for pkg in openbox xsetroot procps xfce4-taskmanager ristretto xarchiver galculator zathura zathura-pdf-mupdf mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git; do
+  retry apk add --no-cache --no-progress $pkg || echo "WARNING: $pkg could not be installed"
 done
 
 # Chromium web browser (large download). proot has no sandbox support, so it needs --no-sandbox.
 p 88
-if retry apk add --no-cache chromium; then
+if retry apk add --no-cache --no-progress chromium; then
   cat > /usr/local/bin/chromium-proot <<'CHR'
 #!/bin/sh
 exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote --no-first-run \
@@ -115,4 +115,4 @@ cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml <<'EOF'
 EOF
 
 p 100
-touch /root/.setup_v5
+touch /root/.setup_v7

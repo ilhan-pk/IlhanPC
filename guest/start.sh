@@ -95,7 +95,7 @@ cat > /root/.config/openbox/rc.xml <<'XML'
     <font place="InactiveWindow"><name>DejaVu Sans</name><size>9</size><weight>Bold</weight></font>
   </theme>
   <resistance><strength>0</strength><screen_edge_strength>0</screen_edge_strength></resistance>
-  <resize><drawContents>yes</drawContents><popupShow>Never</popupShow></resize>
+  <resize><drawContents>no</drawContents><popupShow>Never</popupShow></resize>
   <desktops><number>1</number></desktops>
 </openbox_config>
 XML
@@ -110,10 +110,21 @@ else
   xfwm4 --compositor=off &
 fi
 WM=$!
+
+# Restart helper: panel and settings daemon come back by themselves if they ever crash.
+sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & }
+cleanup() { pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
+trap cleanup EXIT
+
+# Plain background colour: no xfdesktop (it was sometimes left black, and it re-scans files all the time).
+if command -v xsetroot >/dev/null 2>&1; then
+  xsetroot -solid '#1e6f8c' -cursor_name left_ptr
+else
+  sup xfdesktop
+fi
 sleep 1
-xfsettingsd &
-xfdesktop &
-xfce4-panel --disable-wm-check &
+sup xfsettingsd --no-daemon
+sup xfce4-panel --disable-wm-check
 # Slim panel (applies live).
 sleep 3
 xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 24 2>/dev/null
@@ -121,6 +132,31 @@ xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 16 2>/dev/
 wait $WM
 SES
 chmod 755 /root/session.sh
+
+# Optional Windows (.exe) support: menu entry that runs the setup script in a terminal.
+mkdir -p /usr/local/share/applications
+cat > /usr/local/share/applications/ilhanpc-wine-setup.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Install Windows app support (Wine)
+Comment=Optional: download Wine so .exe programs can run
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-wine-setup"
+Icon=wine
+Terminal=false
+Categories=System;
+DSK
+
+# Chromium launcher (rewritten on every start so tuning changes apply without reinstalling).
+if [ -x /usr/bin/chromium ]; then
+  cat > /usr/local/bin/chromium-proot <<'CHR'
+#!/bin/sh
+exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote --no-first-run \
+  --enable-low-end-device-mode --renderer-process-limit=2 --disable-background-networking --disable-sync \
+  --disable-component-update --disable-breakpad --disable-crash-reporter --disable-smooth-scrolling \
+  --disable-features=TranslateUI,MediaRouter,OptimizationHints --force-device-scale-factor=1 "$@"
+CHR
+  chmod 755 /usr/local/bin/chromium-proot
+fi
 
 # One-time font cache rebuild in the background (a stale cache makes every new program slow to start).
 if [ ! -e /root/.fc_done ]; then
