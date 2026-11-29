@@ -101,9 +101,12 @@ cat > /root/.config/openbox/rc.xml <<'XML'
 XML
 cat > /root/session.sh <<'SES'
 #!/bin/sh
+command -v openbox >/dev/null 2>&1 || apk add --no-cache openbox >/dev/null 2>&1
 if command -v openbox >/dev/null 2>&1; then
+  echo openbox > /tmp/wm
   openbox &
 else
+  echo xfwm4 > /tmp/wm
   xfwm4 --compositor=off &
 fi
 WM=$!

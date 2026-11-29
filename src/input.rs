@@ -12,7 +12,7 @@ use android_activity::input::{InputEvent, KeyAction, KeyEvent, Keycode, MotionAc
 use android_activity::{AndroidApp, InputStatus};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::path::Path;
@@ -25,6 +25,10 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::Event;
 use x11rb::protocol::xtest::fake_input;
 use x11rb::rust_connection::{DefaultStream, RustConnection};
+
+/// Diagnostics: touch events received / pointer moves actually sent to X, per stats interval.
+pub static EV_IN: AtomicU32 = AtomicU32::new(0);
+pub static EV_OUT: AtomicU32 = AtomicU32::new(0);
 
 const LONG_PRESS: Duration = Duration::from_millis(450);
 const MOVE_SLOP: f32 = 14.0;
@@ -133,6 +137,7 @@ fn worker(sock: PathBuf, rx: Receiver<Cmd>, ready: Arc<AtomicBool>, clip: Arc<Mu
             match c {
                 Cmd::Motion(x, y) => {
                     had_motion = true;
+                    EV_OUT.fetch_add(1, Ordering::Relaxed);
                     let _ = fake_input(&conn, MOTION_NOTIFY_EVENT, 0, 0, root, x, y, 0);
                 }
                 Cmd::Button(b, down) => {
@@ -280,6 +285,7 @@ pub fn pump(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, scale: (f
 }
 
 fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEvent, osk: &mut crate::osk::Osk) {
+    EV_IN.fetch_add(1, Ordering::Relaxed);
     let n = m.pointer_count();
     let p0 = m.pointer_at_index(0);
     let (px, py) = (p0.x(), p0.y());

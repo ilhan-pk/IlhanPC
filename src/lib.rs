@@ -235,7 +235,10 @@ fn android_main(app: AndroidApp) {
                         frames_posted += 1;
                     }
                     if last_stat.elapsed() >= Duration::from_secs(1) {
-                        osk.set_stats(format!("{} fps {} ms", frames_posted, frame_cost.as_millis()));
+                        let wm = paths.as_ref().and_then(|p| std::fs::read_to_string(p.rootfs.join("tmp/wm")).ok()).unwrap_or_default();
+                        let ev_in = input::EV_IN.swap(0, Ordering::Relaxed);
+                        let ev_out = input::EV_OUT.swap(0, Ordering::Relaxed);
+                        osk.set_stats(format!("{} fps {} ms in{} out{} {}", frames_posted, frame_cost.as_millis(), ev_in, ev_out, wm.trim()));
                         frames_posted = 0;
                         last_stat = Instant::now();
                     }
