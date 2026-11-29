@@ -79,6 +79,42 @@ cat > "$CONF/xsettings.xml" <<'XML'
 </channel>
 XML
 
+# Light session instead of xfce4-session + xfwm4: xfwm4 redraws a size/position tooltip on every
+# pointer move, which dropped window dragging to ~1 fps here. Openbox moves windows instantly.
+mkdir -p /root/.config/openbox
+cat > /root/.config/openbox/rc.xml <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
+  <theme>
+    <name>Clearlooks</name>
+    <titleLayout>NLIMC</titleLayout>
+    <keepBorder>yes</keepBorder>
+    <animateIconify>no</animateIconify>
+    <font place="ActiveWindow"><name>DejaVu Sans</name><size>11</size><weight>Bold</weight></font>
+    <font place="InactiveWindow"><name>DejaVu Sans</name><size>11</size><weight>Bold</weight></font>
+  </theme>
+  <resistance><strength>0</strength><screen_edge_strength>0</screen_edge_strength></resistance>
+  <resize><drawContents>yes</drawContents><popupShow>Never</popupShow></resize>
+  <desktops><number>1</number></desktops>
+</openbox_config>
+XML
+cat > /root/session.sh <<'SES'
+#!/bin/sh
+if command -v openbox >/dev/null 2>&1; then
+  openbox &
+else
+  xfwm4 --compositor=off &
+fi
+WM=$!
+sleep 1
+xfsettingsd &
+xfdesktop &
+xfce4-panel --disable-wm-check &
+wait $WM
+SES
+chmod 755 /root/session.sh
+
 # One-time font cache rebuild in the background (a stale cache makes every new program slow to start).
 if [ ! -e /root/.fc_done ]; then
   ( fc-cache -f >/dev/null 2>&1; touch /root/.fc_done ) &
@@ -89,7 +125,7 @@ fi
   n=0
   while [ $n -lt 5 ]; do
     xrdb -merge /dev/null 2>/dev/null
-    dbus-launch --exit-with-session startxfce4
+    dbus-launch --exit-with-session /root/session.sh
     n=$((n + 1))
     echo "Xfce session ended ($n/5), restarting in 2s..."
     sleep 2
