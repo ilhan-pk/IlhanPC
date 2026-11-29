@@ -93,6 +93,16 @@ cat > "$CONF/xsettings.xml" <<'XML'
   </property>
 </channel>
 XML
+# Optional own theme: put its folder name into /root/.theme_gtk and/or /root/.theme_icons (e.g. MacTahoe-Dark).
+# Without these files nothing changes (Adwaita).
+if [ -s /root/.theme_gtk ]; then
+  T=$(head -n1 /root/.theme_gtk | tr -cd 'A-Za-z0-9._-')
+  [ -n "$T" ] && sed -i "s|\(name=\"ThemeName\" type=\"string\" value=\)\"[^\"]*\"|\1\"$T\"|" "$CONF/xsettings.xml"
+fi
+if [ -s /root/.theme_icons ]; then
+  T=$(head -n1 /root/.theme_icons | tr -cd 'A-Za-z0-9._-')
+  [ -n "$T" ] && sed -i "s|\(name=\"IconThemeName\" type=\"string\" value=\)\"[^\"]*\"|\1\"$T\"|" "$CONF/xsettings.xml"
+fi
 
 # Light session instead of xfce4-session + xfwm4: xfwm4 redraws a size/position tooltip on every
 # pointer move, which dropped window dragging to ~1 fps here. Openbox moves windows instantly.
