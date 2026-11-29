@@ -182,9 +182,12 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
         let _ = fs::write(shared.join("README.txt"), SHARED_README);
     }
 
-    if !p.rootfs.join("root/.setup_v7").exists() {
+    // The setup script is incremental (installs only what is missing), so it simply runs again whenever its text changes.
+    let rev = format!("{:016x}", SETUP_SH.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
+    let rev_file = p.rootfs.join("root/.setup_rev");
+    if fs::read_to_string(&rev_file).ok().as_deref() != Some(rev.as_str()) {
         sh.phase.store(PH_INSTALL, Ordering::SeqCst);
-        sh.log("Installing Xfce desktop with apk (needs internet, a few minutes)...");
+        sh.log("Checking / installing desktop packages with apk (only missing ones are downloaded)...");
         let mut child = proot(p, sh, &["/bin/sh", "/root/setup.sh"])?;
         loop {
             if sh.quit.load(Ordering::SeqCst) {
@@ -204,6 +207,7 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
                 None => std::thread::sleep(Duration::from_millis(400)),
             }
         }
+        let _ = fs::write(&rev_file, &rev);
         sh.log("Install finished");
     } else {
         sh.log("Desktop already installed");

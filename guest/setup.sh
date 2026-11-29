@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs once inside Alpine (via proot) on first launch. Writes progress to /root/.progress (0-100).
-set -e
+# Runs inside Alpine (via proot). INCREMENTAL: only installs what is missing, so APK updates that
+# change this script finish in seconds when everything is already installed.
+# Progress goes to /root/.progress (0-100).
 p() { echo "$1" > /root/.progress; }
 
 # Mobile networks drop connections: retry every network step a few times.
@@ -14,34 +15,74 @@ retry() {
   done
 }
 
+CHANGED=0
+UPDATED=0
+
 p 2
-cat > /etc/apk/repositories <<EOF
+cat > /etc/apk/repositories <<REPO
 http://dl-cdn.alpinelinux.org/alpine/v3.24/main
 http://dl-cdn.alpinelinux.org/alpine/v3.24/community
-EOF
-echo "nameserver 1.1.1.1" > /etc/resolv.conf
-echo "nameserver 8.8.8.8" >> /etc/resolv.conf
+REPO
+printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
+
+# Index download happens only when something is really missing.
+upd() {
+  [ "$UPDATED" = 1 ] && return 0
+  echo "Updating package index..."
+  retry apk update || return 1
+  UPDATED=1
+}
+
+# missing_of <pkgs...>: prints the packages that are not installed yet (local check, no network).
+missing_of() {
+  have=$(apk info -e "$@" 2>/dev/null)
+  for x in "$@"; do
+    echo "$have" | grep -qx "$x" || echo "$x"
+  done
+}
+
+# group <required 1|0> <pkgs...>
+group() {
+  req=$1; shift
+  miss=$(missing_of "$@")
+  [ -z "$miss" ] && return 0
+  upd || { [ "$req" = 1 ] && return 1; return 0; }
+  echo "Installing: $(echo $miss)"
+  if retry apk add --no-cache --no-progress $miss; then
+    CHANGED=1
+  elif [ "$req" = 1 ]; then
+    return 1
+  else
+    echo "WARNING: could not install: $(echo $miss)"
+  fi
+  return 0
+}
 
 p 5
-retry apk update
-
-# Installed in groups so the progress bar moves.
-p 10
-retry apk add --no-cache --no-progress xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-noto-emoji
-p 30
-retry apk add --no-cache --no-progress xfce4 xfce4-terminal xfce4-settings
+group 1 xvfb xkbcomp xkeyboard-config dbus dbus-x11 ttf-dejavu font-noto-emoji || exit 1
+p 25
+group 1 xfce4 xfce4-terminal xfce4-settings || exit 1
+p 55
+group 0 thunar mousepad adwaita-icon-theme
+group 1 xrdb adwaita-icon-theme hicolor-icon-theme shared-mime-info || exit 1
 p 70
-# Nice-to-have apps: a missing one must not abort the whole setup.
-retry apk add --no-cache --no-progress thunar mousepad adwaita-icon-theme || echo "WARNING: some optional apps could not be installed"
-p 80
-# Icon theme, mime database and xrdb (xfce4-panel aborts without an icon theme).
-retry apk add --no-cache --no-progress xrdb adwaita-icon-theme hicolor-icon-theme shared-mime-info
+# Everyday tools, one by one so a missing package never blocks the others.
+for pkg in openbox xsetroot procps xfce4-taskmanager ristretto xarchiver galculator zathura zathura-pdf-mupdf mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git; do
+  group 0 "$pkg"
+done
+p 85
+# Chromium web browser (large download).
+group 0 chromium
 
 # proot cannot create namespaces, so glycin's bubblewrap sandbox (used by gdk-pixbuf to load every icon)
 # fails and Xfce aborts. Replace bwrap with a shim that just runs the command without a sandbox.
-if [ -x /usr/bin/bwrap ] && [ ! -e /usr/bin/bwrap.real ]; then mv /usr/bin/bwrap /usr/bin/bwrap.real; fi
-cat > /usr/bin/bwrap <<'SHIM'
+if [ -x /usr/bin/bwrap ] && ! grep -q IlhanPC-shim /usr/bin/bwrap 2>/dev/null; then
+  mv /usr/bin/bwrap /usr/bin/bwrap.real
+fi
+if [ ! -e /usr/bin/bwrap ]; then
+  cat > /usr/bin/bwrap <<'SHIM'
 #!/bin/sh
+# IlhanPC-shim
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;
@@ -56,30 +97,24 @@ while [ $# -gt 0 ]; do
 done
 exec "$@"
 SHIM
-chmod 755 /usr/bin/bwrap
+  chmod 755 /usr/bin/bwrap
+  CHANGED=1
+fi
 
-# Rebuild caches that apk triggers may have skipped under proot.
-update-mime-database /usr/share/mime 2>/dev/null || true
-gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
-glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
-for d in /usr/share/icons/*; do gtk-update-icon-cache -f -t "$d" 2>/dev/null || true; done
-echo "icon themes: $(ls /usr/share/icons 2>/dev/null | tr '\n' ' ')"
-p 84
-# Everyday desktop tools, one by one so a missing package never aborts the setup.
-for pkg in openbox xsetroot procps xfce4-taskmanager ristretto xarchiver galculator zathura zathura-pdf-mupdf mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git; do
-  retry apk add --no-cache --no-progress $pkg || echo "WARNING: $pkg could not be installed"
-done
+# Rebuild caches only when packages changed (apk triggers may be skipped under proot).
+if [ "$CHANGED" = 1 ] || [ ! -e /root/.caches_done ]; then
+  p 92
+  update-mime-database /usr/share/mime 2>/dev/null || true
+  gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
+  glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+  for d in /usr/share/icons/*; do gtk-update-icon-cache -f -t "$d" 2>/dev/null || true; done
+  echo "icon themes: $(ls /usr/share/icons 2>/dev/null | tr '\n' ' ')"
+  touch /root/.caches_done
+fi
 
-# Chromium web browser (large download). proot has no sandbox support, so it needs --no-sandbox.
-p 88
-if retry apk add --no-cache --no-progress chromium; then
-  cat > /usr/local/bin/chromium-proot <<'CHR'
-#!/bin/sh
-exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote --no-first-run \
-  --disable-features=TranslateUI,MediaRouter --renderer-process-limit=2 --force-device-scale-factor=1 "$@"
-CHR
-  chmod 755 /usr/local/bin/chromium-proot
-  mkdir -p /usr/local/share/applications /root/Desktop
+# Chromium launcher + menu entry (cheap, always refreshed).
+if [ -x /usr/bin/chromium ]; then
+  mkdir -p /usr/local/share/applications
   cat > /usr/local/share/applications/chromium.desktop <<'DSK'
 [Desktop Entry]
 Version=1.0
@@ -92,27 +127,8 @@ Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
 DSK
-  cp /usr/local/share/applications/chromium.desktop /root/Desktop/chromium.desktop
-  chmod 755 /root/Desktop/chromium.desktop
   update-desktop-database /usr/local/share/applications 2>/dev/null || true
-else
-  echo "WARNING: Chromium could not be installed (run: apk add chromium)"
 fi
-p 90
-
-# Smoothness: disable the compositor, screensaver and power manager popups.
-mkdir -p /root/.config/xfce4/xfconf/xfce-perchannel-xml
-cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfwm4" version="1.0">
-  <property name="general" type="empty">
-    <property name="use_compositing" type="bool" value="false"/>
-    <property name="vblank_mode" type="string" value="off"/>
-    <property name="frame_opacity" type="int" value="100"/>
-    <property name="theme" type="string" value="Default"/>
-  </property>
-</channel>
-EOF
 
 p 100
-touch /root/.setup_v7
+exit 0
