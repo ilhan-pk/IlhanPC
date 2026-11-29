@@ -188,7 +188,7 @@ fn read_selection(conn: &RustConnection, root: u32) -> Option<String> {
     let mut result = None;
     for name in [&b"CLIPBOARD"[..], &b"PRIMARY"[..]] {
         let sel = intern_atom(conn, false, name).ok()?.reply().ok()?.atom;
-        convert_selection(conn, win, sel, utf8, prop, 0).ok()?;
+        convert_selection(conn, win, sel, utf8, prop, 0u32).ok()?;
         conn.flush().ok()?;
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_millis(600) {
