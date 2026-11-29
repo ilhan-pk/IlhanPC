@@ -23,7 +23,7 @@ const SETUP_SH: &str = include_str!("../guest/setup.sh");
 const START_SH: &str = include_str!("../guest/start.sh");
 const WINE_SH: &str = include_str!("../guest/wine-setup.sh");
 const GPU_SH: &str = include_str!("../guest/gpu-check.sh");
-const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Alpine as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
+const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Alpine as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
 /// Guest screen height cap. Lower = faster/smoother (Android scales it up in hardware), higher = sharper.
 const GUEST_MAX_HEIGHT: u32 = 576;
@@ -121,8 +121,14 @@ const ROOTFS_ASSET: &str = if cfg!(target_arch = "aarch64") {
 };
 
 pub fn guest_size_for(w: u32, h: u32) -> (u32, u32) {
-    let gh = h.min(GUEST_MAX_HEIGHT).max(240) & !1;
-    let gw = (((gh as u64 * w as u64) / h.max(1) as u64) as u32).clamp(320, 1920);
+    // Optional override: /storage/emulated/0/IlhanPC/resolution.txt containing "full" or a height such as 720.
+    let max_h = match std::fs::read_to_string("/storage/emulated/0/IlhanPC/resolution.txt") {
+        Ok(t) if t.trim().eq_ignore_ascii_case("full") => 4096,
+        Ok(t) => t.trim().parse::<u32>().ok().filter(|v| (240..=4096).contains(v)).unwrap_or(GUEST_MAX_HEIGHT),
+        Err(_) => GUEST_MAX_HEIGHT,
+    };
+    let gh = h.min(max_h).max(240) & !1;
+    let gw = (((gh as u64 * w as u64) / h.max(1) as u64) as u32).clamp(320, 3200);
     ((gw + 7) & !7, gh)
 }
 

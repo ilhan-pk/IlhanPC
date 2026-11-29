@@ -19,12 +19,26 @@ export GTK_OVERLAY_SCROLLING=0
 export GTK_A11Y=none
 export XDG_CACHE_HOME=/root/.cache
 export MOZ_ENABLE_WAYLAND=0
+# Heavy apps (Inkscape, SuperTux, games): tune the CPU software renderer (llvmpipe) and SDL.
+NCPU=$(nproc 2>/dev/null || echo 4); [ "$NCPU" -gt 4 ] && NCPU=4
+export GALLIUM_DRIVER=llvmpipe
+export LP_NUM_THREADS=$NCPU
+export MESA_NO_ERROR=1
+export vblank_mode=0
+export SDL_VIDEODRIVER=x11
+export SDL_AUDIODRIVER=dummy
+export SDL_VIDEO_X11_XRANDR=0
+export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=0
+export SDL_HINT_RENDER_VSYNC=0
+export GTK_CSD=0
+export G_SLICE=always-malloc
+export MALLOC_ARENA_MAX=2
 mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$XDG_RUNTIME_DIR"
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /tmp/Xvfb_screen0
 
 # -fbdir: the screen is an mmap'd XWD file the Android side reads directly.
-Xvfb :0 -screen 0 "${W}x${H}x24" -fbdir /tmp -nolisten tcp -ac +extension XTEST -dpi 96 &
+Xvfb :0 -screen 0 "${W}x${H}x24" -fbdir /tmp -nolisten tcp -ac +extension XTEST -dpi 96 -noreset &
 XVFB=$!
 
 i=0
