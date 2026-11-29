@@ -254,4 +254,5 @@ fn android_main(app: AndroidApp) {
     }
 
     shared.quit.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(600)); // let the boot thread stop the guest before we return
 }

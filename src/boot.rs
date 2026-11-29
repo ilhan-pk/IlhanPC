@@ -135,8 +135,41 @@ pub fn boot(app: AndroidApp, paths: Paths, sh: Arc<Shared>) {
     }
 }
 
+/// Kill every other process of this app: leftovers (proot, Xvfb, programs) of a previous run that was closed
+/// while the system kept them alive. A stale Xvfb would hold the X socket and make the new desktop fail.
+fn kill_leftovers() -> usize {
+    use std::os::unix::fs::MetadataExt;
+    let me = std::process::id();
+    let uid = unsafe { libc::getuid() };
+    let mut n = 0;
+    if let Ok(rd) = fs::read_dir("/proc") {
+        for e in rd.flatten() {
+            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else {
+                continue;
+            };
+            if pid == me {
+                continue;
+            }
+            if let Ok(m) = e.metadata() {
+                if m.uid() == uid {
+                    unsafe {
+                        libc::kill(pid as i32, libc::SIGKILL);
+                    }
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
+}
+
 fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     sh.log("IlhanPC starting");
+    let stale = kill_leftovers();
+    if stale > 0 {
+        sh.log(format!("Stopped {stale} leftover process(es) from the previous run"));
+        std::thread::sleep(Duration::from_millis(800));
+    }
     sh.log(format!("data dir : {}", p.data.display()));
     sh.log(format!("lib dir  : {}", p.libdir.display()));
     fs::create_dir_all(&p.ptmp)?;
@@ -249,6 +282,9 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
             std::thread::sleep(Duration::from_millis(300));
         };
 
+        if sh.quit.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         // Android sometimes kills child processes (memory pressure / phantom-process limit): start the desktop again.
         if started.elapsed() > Duration::from_secs(30) {
             restarts = 0;
