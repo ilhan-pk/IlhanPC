@@ -82,12 +82,22 @@ impl Fb {
     }
 }
 
-/// Cheap whole-frame fingerprint (~0.5 ms for 1496x720): detects any change, no 4 MB copy needed.
+/// Cheap whole-frame fingerprint: detects any change, no 4 MB copy needed. Four independent lanes keep the CPU's
+/// multipliers busy (the single-chain version was latency-bound, slow on little cores).
 fn frame_hash(data: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for c in data.chunks_exact(8) {
-        let w = u64::from_le_bytes(c.try_into().unwrap());
-        h = (h.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let mut h = [0xcbf2_9ce4_8422_2325u64, 0x9e37_79b9_7f4a_7c15, 0xc2b2_ae3d_27d4_eb4f, 0x1656_67b1_9e37_79f9];
+    let mut it = data.chunks_exact(32);
+    for c in &mut it {
+        for l in 0..4 {
+            let w = u64::from_le_bytes(c[l * 8..l * 8 + 8].try_into().unwrap());
+            h[l] = (h[l].rotate_left(5) ^ w).wrapping_mul(K);
+        }
     }
-    h
+    let mut r = h[0] ^ h[1].rotate_left(13) ^ h[2].rotate_left(27) ^ h[3].rotate_left(41);
+    for c in it.remainder().chunks_exact(8) {
+        let w = u64::from_le_bytes(c.try_into().unwrap());
+        r = (r.rotate_left(5) ^ w).wrapping_mul(K);
+    }
+    r
 }

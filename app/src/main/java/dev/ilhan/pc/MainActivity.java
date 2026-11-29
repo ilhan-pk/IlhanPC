@@ -34,6 +34,26 @@ public class MainActivity extends NativeActivity {
         } catch (Exception ignored) {
         }
         askBatteryExemption();
+        preferHighRefreshRate();
+    }
+
+    /** Performance mode: ask for the display mode with the highest refresh rate (same resolution). */
+    private void preferHighRefreshRate() {
+        try {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode cur = d.getMode();
+            android.view.Display.Mode best = cur;
+            for (android.view.Display.Mode m : d.getSupportedModes()) {
+                if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                        && m.getRefreshRate() > best.getRefreshRate()) {
+                    best = m;
+                }
+            }
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = best.getModeId();
+            getWindow().setAttributes(lp);
+        } catch (Exception ignored) {
+        }
     }
 
     /** Once, a little after start: ask Android not to put the app to sleep in the background. */

@@ -341,25 +341,6 @@ fn extract_rootfs(app: &AndroidApp, dest: &Path, sh: &Shared) -> io::Result<usiz
     Ok(n)
 }
 
-/// Bit mask of the fastest CPU cores (big / prime cores on big.LITTLE phones), or 0 when it cannot be determined.
-fn fast_core_mask() -> u64 {
-    let freqs: Vec<(usize, u64)> = (0..64usize)
-        .filter_map(|i| {
-            let f = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{i}/cpufreq/cpuinfo_max_freq")).ok()?;
-            Some((i, f.trim().parse::<u64>().ok()?))
-        })
-        .collect();
-    let max = freqs.iter().map(|x| x.1).max().unwrap_or(0);
-    if max == 0 {
-        return 0;
-    }
-    let fast: Vec<usize> = freqs.iter().filter(|x| x.1 * 4 >= max * 3).map(|x| x.0).collect();
-    if fast.len() < 3 || fast.len() == freqs.len() {
-        return 0; // too few fast cores to be worth restricting, or all cores are equal
-    }
-    fast.iter().fold(0u64, |m, &i| m | (1u64 << i))
-}
-
 fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
     sh.log(format!("$ proot ... {}", cmd.join(" ")));
     // Phone storage inside the guest as /sdcard (needs the storage permission in Android).
@@ -391,17 +372,20 @@ fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // Run the whole guest (Xvfb, desktop, apps) on the fastest cores instead of whatever the scheduler picks.
-    let mask = fast_core_mask();
-    if mask != 0 {
+    // Performance mode: the whole guest (Xvfb, desktop, apps) may use ALL cores and runs at a raised priority
+    // (inherited by every guest process). Both calls are best effort: the system may refuse, nothing breaks then.
+    {
         use std::os::unix::process::CommandExt;
+        let ncpu = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(64);
+        let mask: u64 = if ncpu >= 64 { u64::MAX } else { (1u64 << ncpu) - 1 };
         unsafe {
             c.pre_exec(move || {
                 libc::sched_setaffinity(0, 8, &mask as *const u64 as *const libc::cpu_set_t);
+                libc::setpriority(libc::PRIO_PROCESS as _, 0, -6);
                 Ok(())
             });
         }
-        sh.log(format!("Guest pinned to fast CPU cores (mask {mask:#x})"));
+        sh.log(format!("Performance mode: guest may use all {ncpu} CPU cores, raised priority"));
     }
     let mut child = c
         .spawn()

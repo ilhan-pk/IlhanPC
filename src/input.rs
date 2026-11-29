@@ -29,6 +29,8 @@ use x11rb::rust_connection::{DefaultStream, RustConnection};
 /// Diagnostics: touch events received / pointer moves actually sent to X, per stats interval.
 pub static EV_IN: AtomicU32 = AtomicU32::new(0);
 pub static EV_OUT: AtomicU32 = AtomicU32::new(0);
+/// Total input events ever received (never reset): lets the render loop leave its idle power-saving rate at once.
+pub static ACTIVITY: AtomicU32 = AtomicU32::new(0);
 
 const LONG_PRESS: Duration = Duration::from_millis(450);
 const MOVE_SLOP: f32 = 14.0;
@@ -290,6 +292,7 @@ pub fn pump(app: &AndroidApp, st: &mut InputState, x: Option<&XInput>, scale: (f
 
 fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEvent, osk: &mut crate::osk::Osk) {
     EV_IN.fetch_add(1, Ordering::Relaxed);
+    ACTIVITY.fetch_add(1, Ordering::Relaxed);
     let n = m.pointer_count();
     let p0 = m.pointer_at_index(0);
     let (px, py) = (p0.x(), p0.y());

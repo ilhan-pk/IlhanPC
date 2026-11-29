@@ -56,9 +56,11 @@ fn android_main(app: AndroidApp) {
     let mut frame_cost = Duration::ZERO;
     let mut frames_posted = 0u32;
     let mut last_stat = Instant::now();
+    let mut idle_frames = 0u32; // consecutive checks without a changed frame
+    let mut last_activity = 0u32;
 
     while running {
-        app.poll_events(Some(Duration::from_millis(if window.is_none() { 250 } else if was_desktop { 2 } else { 8 })), |ev| {
+        app.poll_events(Some(Duration::from_millis(if window.is_none() { 250 } else if was_desktop && idle_frames < 40 { 2 } else { 8 })), |ev| {
             if let PollEvent::Main(m) = ev {
                 match m {
                     MainEvent::InitWindow { .. } => {
@@ -217,7 +219,17 @@ fn android_main(app: AndroidApp) {
         }
 
         // Adaptive pacing: never spend more than ~half the time drawing, so touch input stays responsive.
-        let interval = if desktop { FRAME.max(frame_cost * 2).min(Duration::from_millis(100)) } else { STATUS_FRAME };
+        // Idle power saving: when nothing changed for a while, look at the guest screen less often (saves CPU for the apps);
+        // any touch/key/mouse input brings the full rate back immediately.
+        let act = input::ACTIVITY.load(Ordering::Relaxed);
+        if act != last_activity {
+            last_activity = act;
+            idle_frames = 0;
+        }
+        let mut interval = if desktop { FRAME.max(frame_cost * 2).min(Duration::from_millis(100)) } else { STATUS_FRAME };
+        if desktop && idle_frames >= 40 {
+            interval = interval.max(Duration::from_millis(24));
+        }
         if last_draw.elapsed() < interval {
             continue;
         }
@@ -238,6 +250,9 @@ fn android_main(app: AndroidApp) {
                     if f.present(ptr, force, &mut |c| osk.draw(c)) {
                         frame_cost = t0.elapsed();
                         frames_posted += 1;
+                        idle_frames = 0;
+                    } else {
+                        idle_frames = idle_frames.saturating_add(1);
                     }
                     if last_stat.elapsed() >= Duration::from_secs(1) {
                         let wm = paths.as_ref().and_then(|p| std::fs::read_to_string(p.rootfs.join("tmp/wm")).ok()).unwrap_or_default();

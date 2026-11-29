@@ -20,7 +20,7 @@ export GTK_A11Y=none
 export XDG_CACHE_HOME=/root/.cache
 export MOZ_ENABLE_WAYLAND=0
 # Heavy apps (Inkscape, SuperTux, games): tune the CPU software renderer (llvmpipe) and SDL.
-NCPU=$(nproc 2>/dev/null || echo 4); [ "$NCPU" -gt 4 ] && NCPU=4
+NCPU=$(nproc 2>/dev/null || echo 4); [ "$NCPU" -gt 8 ] && NCPU=8
 export GALLIUM_DRIVER=llvmpipe
 export LP_NUM_THREADS=$NCPU
 export MESA_NO_ERROR=1
@@ -81,6 +81,7 @@ cat > "$CONF/xsettings.xml" <<'XML'
     <property name="ThemeName" type="string" value="Adwaita"/>
     <property name="IconThemeName" type="string" value="Adwaita"/>
     <property name="EnableEventSounds" type="bool" value="false"/>
+    <property name="CursorBlink" type="bool" value="false"/>
   </property>
   <property name="Gtk" type="empty">
     <property name="EnableAnimations" type="bool" value="false"/>
@@ -184,7 +185,8 @@ if [ -x /usr/bin/chromium ]; then
 exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote --no-first-run \
   --enable-low-end-device-mode --renderer-process-limit=2 --disable-background-networking --disable-sync \
   --disable-component-update --disable-breakpad --disable-crash-reporter --disable-smooth-scrolling \
-  --disable-features=TranslateUI,MediaRouter,OptimizationHints --force-device-scale-factor=1 "$@"
+  --in-process-gpu --disable-lcd-text --num-raster-threads=2 \
+  --disable-features=TranslateUI,MediaRouter,OptimizationHints,BackForwardCache,CalculateNativeWinOcclusion --force-device-scale-factor=1 "$@"
 CHR
   chmod 755 /usr/local/bin/chromium-proot
 fi
