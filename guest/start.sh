@@ -24,7 +24,7 @@ chmod 700 "$XDG_RUNTIME_DIR"
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /tmp/Xvfb_screen0
 
 # -fbdir: the screen is an mmap'd XWD file the Android side reads directly.
-Xvfb :0 -screen 0 "${W}x${H}x24" -fbdir /tmp -nolisten tcp -ac +extension XTEST -dpi 120 &
+Xvfb :0 -screen 0 "${W}x${H}x24" -fbdir /tmp -nolisten tcp -ac +extension XTEST -dpi 96 &
 XVFB=$!
 
 i=0
@@ -70,10 +70,10 @@ cat > "$CONF/xsettings.xml" <<'XML'
   </property>
   <property name="Gtk" type="empty">
     <property name="EnableAnimations" type="bool" value="false"/>
-    <property name="CursorThemeSize" type="int" value="32"/>
+    <property name="CursorThemeSize" type="int" value="24"/>
   </property>
   <property name="Xft" type="empty">
-    <property name="DPI" type="int" value="130"/>
+    <property name="DPI" type="int" value="96"/>
     <property name="Antialias" type="int" value="1"/>
   </property>
 </channel>
@@ -91,8 +91,8 @@ cat > /root/.config/openbox/rc.xml <<'XML'
     <titleLayout>NLIMC</titleLayout>
     <keepBorder>yes</keepBorder>
     <animateIconify>no</animateIconify>
-    <font place="ActiveWindow"><name>DejaVu Sans</name><size>11</size><weight>Bold</weight></font>
-    <font place="InactiveWindow"><name>DejaVu Sans</name><size>11</size><weight>Bold</weight></font>
+    <font place="ActiveWindow"><name>DejaVu Sans</name><size>9</size><weight>Bold</weight></font>
+    <font place="InactiveWindow"><name>DejaVu Sans</name><size>9</size><weight>Bold</weight></font>
   </theme>
   <resistance><strength>0</strength><screen_edge_strength>0</screen_edge_strength></resistance>
   <resize><drawContents>yes</drawContents><popupShow>Never</popupShow></resize>
@@ -114,6 +114,10 @@ sleep 1
 xfsettingsd &
 xfdesktop &
 xfce4-panel --disable-wm-check &
+# Slim panel (applies live).
+sleep 3
+xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 24 2>/dev/null
+xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 16 2>/dev/null
 wait $WM
 SES
 chmod 755 /root/session.sh

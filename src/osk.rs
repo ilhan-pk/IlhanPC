@@ -184,7 +184,7 @@ impl Osk {
     }
 
     fn kb_h(&self) -> i32 {
-        self.gh * 46 / 100
+        self.gh * 36 / 100
     }
     fn top(&self) -> i32 {
         self.gh - self.kb_h()
@@ -194,9 +194,9 @@ impl Osk {
     }
     /// Buttons shown while the keyboard is hidden: 0 = KEY, 1 = PASTE, 2 = COPY (right to left).
     fn btn_rect(&self, i: i32) -> (i32, i32, i32, i32) {
-        let w = if i == 0 { 110 } else { 130 };
-        let right = self.gw - self.gw / 25 - 10 - [0, 120, 260][i as usize];
-        (right - w, self.gh - 56, w, 46)
+        let w = if i == 0 { 64 } else { 84 };
+        let right = self.gw - self.gw / 25 - 6 - [0, 72, 164][i as usize];
+        (right - w, self.gh - 34, w, 28)
     }
 
     fn key_rect(&self, i: usize, j: usize) -> (i32, i32, i32, i32) {
@@ -340,21 +340,21 @@ impl Osk {
     pub fn draw(&self, c: &mut Canvas) {
         unsafe {
             // Small "fps / draw time" readout, top-right corner.
-            let sw = self.stats.chars().count() as i32 * 8 * 2;
+            let sw = self.stats.chars().count() as i32 * 8;
             let right = self.gw - self.gw / 25;
-            c.fill(right - sw - 8, 44, sw + 8, 20, rgb(0x18, 0x18, 0x25));
-            c.text(right - sw - 4, 46, 2, &self.stats, TXT);
+            c.fill(right - sw - 6, 30, sw + 6, 12, rgb(0x18, 0x18, 0x25));
+            c.text(right - sw - 3, 32, 1, &self.stats, TXT);
             if !self.note.is_empty() && Instant::now() < self.note_until {
-                let nw = self.note.chars().count() as i32 * 16;
-                c.fill(right - sw - 24 - nw, 44, nw + 12, 20, MOD_ON);
-                c.text(right - sw - 18 - nw, 46, 2, &self.note, TXT_DARK);
+                let nw = self.note.chars().count() as i32 * 8;
+                c.fill(right - sw - 18 - nw, 30, nw + 6, 12, MOD_ON);
+                c.text(right - sw - 15 - nw, 32, 1, &self.note, TXT_DARK);
             }
             if !self.visible {
                 for (i, label) in ["KEY", "PASTE", "COPY"].iter().enumerate() {
                     let (bx, by, bw, bh) = self.btn_rect(i as i32);
                     c.fill(bx, by, bw, bh, KEY);
-                    let tw = label.chars().count() as i32 * 16;
-                    c.text(bx + (bw - tw) / 2, by + (bh - 16) / 2, 2, label, TXT);
+                    let tw = label.chars().count() as i32 * 8;
+                    c.text(bx + (bw - tw) / 2, by + (bh - 8) / 2, 1, label, TXT);
                 }
                 return;
             }
