@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Fetch prebuilt aarch64 proot + all its Termux library dependencies and drop them into jniLibs.
+# Fetch prebuilt proot (usage: fetch_proot.sh <termux-arch> <out-dir>; arch = aarch64|arm|i686|x86_64)
+# Fetch prebuilt proot + all its Termux library dependencies and drop them into jniLibs.
 # proot is C (ptrace sandbox); there is no pure-Rust equivalent, so it is the one non-Rust piece.
 set -euo pipefail
-OUT="${1:-app/src/main/jniLibs/arm64-v8a}"
+TARCH="${1:-aarch64}"
+OUT="${2:-app/src/main/jniLibs/arm64-v8a}"
 BASE="https://packages.termux.dev/apt/termux-main"
 PFX="data/data/com.termux/files/usr"
 WORK="$(mktemp -d)"
 mkdir -p "$OUT"
 
-curl -fsSL "$BASE/dists/stable/main/binary-aarch64/Packages" -o "$WORK/Packages"
+curl -fsSL "$BASE/dists/stable/main/binary-${TARCH}/Packages" -o "$WORK/Packages"
 
 field() { # field <package> <FieldName>
   awk -v p="$1" -v f="$2" 'BEGIN{RS="";FS="\n"} {

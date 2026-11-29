@@ -19,7 +19,7 @@ jobs:
       - name: Rust (latest stable) + Android target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
 
@@ -31,14 +31,18 @@ jobs:
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Alpine 3.24 aarch64 rootfs
+      - name: Alpine 3.24 rootfs (aarch64, armv7, x86, x86_64)
         run: bash ./scripts/fetch_rootfs.sh
 
-      - name: proot + libtalloc (aarch64)
-        run: bash ./scripts/fetch_proot.sh
+      - name: proot + libtalloc (all CPUs)
+        run: |
+          bash ./scripts/fetch_proot.sh aarch64 app/src/main/jniLibs/arm64-v8a
+          bash ./scripts/fetch_proot.sh arm app/src/main/jniLibs/armeabi-v7a
+          bash ./scripts/fetch_proot.sh i686 app/src/main/jniLibs/x86
+          bash ./scripts/fetch_proot.sh x86_64 app/src/main/jniLibs/x86_64
 
       - name: Build Rust lib with the NDK
-        run: export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}" && cargo ndk -t arm64-v8a --platform 26 -o app/src/main/jniLibs build --release
+        run: export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}" && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86 -t x86_64 --platform 26 -o app/src/main/jniLibs build --release
 
       - uses: gradle/actions/setup-gradle@v4
         with:

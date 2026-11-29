@@ -8,7 +8,7 @@
 //!   Back key              toggle the on-screen keyboard
 
 use crate::keys;
-use android_activity::input::{InputEvent, KeyAction, KeyEvent, Keycode, MotionAction, MotionEvent};
+use android_activity::input::{Axis, InputEvent, KeyAction, KeyEvent, Keycode, MotionAction, MotionEvent, ToolType};
 use android_activity::{AndroidApp, InputStatus};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -234,6 +234,8 @@ pub struct InputState {
     scroll_acc: f32,
     shift_down: bool,
     wrapped_shift: bool,
+    mouse_left: bool,
+    mouse_right: bool,
 }
 
 impl InputState {
@@ -249,6 +251,8 @@ impl InputState {
             scroll_acc: 0.0,
             shift_down: false,
             wrapped_shift: false,
+            mouse_left: false,
+            mouse_right: false,
         }
     }
 
@@ -307,6 +311,12 @@ fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEve
         return; // extra fingers while typing
     }
     let Some(x) = x else { return };
+
+    // A real (USB / Bluetooth) mouse behaves like on a PC: hover moves, left/right buttons, wheel.
+    if matches!(p0.tool_type(), ToolType::Mouse) {
+        mouse(st, x, gx, gy, m);
+        return;
+    }
 
     match m.action() {
         MotionAction::Down => {
@@ -373,6 +383,32 @@ fn motion(st: &mut InputState, x: Option<&XInput>, sc: (f32, f32), m: &MotionEve
         }
         MotionAction::HoverMove => x.motion(gx, gy),
         _ => {}
+    }
+}
+
+fn mouse(st: &mut InputState, x: &XInput, gx: f32, gy: f32, m: &MotionEvent) {
+    x.motion(gx, gy);
+    if matches!(m.action(), MotionAction::Scroll) {
+        let p = m.pointer_at_index(0);
+        let (v, h) = (p.axis_value(Axis::Vscroll), p.axis_value(Axis::Hscroll));
+        let steps = |a: f32| (a.abs().ceil() as u32).clamp(0, 6);
+        for _ in 0..steps(v) {
+            x.click(if v > 0.0 { 4 } else { 5 }); // wheel up = button 4, down = 5
+        }
+        for _ in 0..steps(h) {
+            x.click(if h > 0.0 { 7 } else { 6 });
+        }
+        return;
+    }
+    let bs = m.button_state();
+    let (l, r) = (bs.primary(), bs.secondary());
+    if l != st.mouse_left {
+        x.button(1, l);
+        st.mouse_left = l;
+    }
+    if r != st.mouse_right {
+        x.button(3, r);
+        st.mouse_right = r;
     }
 }
 

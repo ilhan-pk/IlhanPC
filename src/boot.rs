@@ -97,6 +97,26 @@ impl Paths {
 }
 
 /// Guest resolution: cap the height (Android scales it in hardware), keep the display aspect ratio.
+/// Alpine architecture matching this build (the APK bundles one rootfs per CPU).
+pub const ALPINE_ARCH: &str = if cfg!(target_arch = "aarch64") {
+    "aarch64"
+} else if cfg!(target_arch = "arm") {
+    "armv7"
+} else if cfg!(target_arch = "x86") {
+    "x86"
+} else {
+    "x86_64"
+};
+const ROOTFS_ASSET: &str = if cfg!(target_arch = "aarch64") {
+    "rootfs-aarch64.bin"
+} else if cfg!(target_arch = "arm") {
+    "rootfs-armv7.bin"
+} else if cfg!(target_arch = "x86") {
+    "rootfs-x86.bin"
+} else {
+    "rootfs-x86_64.bin"
+};
+
 pub fn guest_size_for(w: u32, h: u32) -> (u32, u32) {
     let gh = h.min(GUEST_MAX_HEIGHT).max(240) & !1;
     let gw = (((gh as u64 * w as u64) / h.max(1) as u64) as u32).clamp(320, 1920);
@@ -131,7 +151,7 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     let marker = p.data.join(".extracted");
     if !marker.exists() {
         sh.phase.store(PH_EXTRACT, Ordering::SeqCst);
-        sh.log("Unpacking Alpine Linux 3.24 aarch64 rootfs (first run)...");
+        sh.log(format!("Unpacking Alpine Linux 3.24 {ALPINE_ARCH} rootfs (first run)..."));
         let _ = fs::remove_dir_all(&p.rootfs);
         fs::create_dir_all(&p.rootfs)?;
         let n = extract_rootfs(app, &p.rootfs, sh)?;
@@ -148,7 +168,7 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     fs::write(p.rootfs.join("root/setup.sh"), SETUP_SH)?;
     fs::write(p.rootfs.join("root/start.sh"), START_SH)?;
 
-    if !p.rootfs.join("root/.setup_v4").exists() {
+    if !p.rootfs.join("root/.setup_v5").exists() {
         sh.phase.store(PH_INSTALL, Ordering::SeqCst);
         sh.log("Installing Xfce desktop with apk (needs internet, a few minutes)...");
         let mut child = proot(p, sh, &["/bin/sh", "/root/setup.sh"])?;
@@ -219,10 +239,10 @@ fn stage_libs(p: &Paths) -> io::Result<()> {
 
 fn extract_rootfs(app: &AndroidApp, dest: &Path, sh: &Shared) -> io::Result<usize> {
     let am = app.asset_manager();
-    let name = CString::new("rootfs.bin").unwrap();
+    let name = CString::new(ROOTFS_ASSET).unwrap();
     let mut asset = am
         .open(&name)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "rootfs.bin missing from assets"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{ROOTFS_ASSET} missing from assets")))?;
     let gz = flate2::read::GzDecoder::new(&mut asset);
     let mut ar = tar::Archive::new(gz);
     ar.set_preserve_permissions(true);

@@ -66,7 +66,7 @@ for d in /usr/share/icons/*; do gtk-update-icon-cache -f -t "$d" 2>/dev/null || 
 echo "icon themes: $(ls /usr/share/icons 2>/dev/null | tr '\n' ' ')"
 p 84
 # Everyday desktop tools, one by one so a missing package never aborts the setup.
-for pkg in openbox xfce4-taskmanager ristretto xarchiver nano htop curl wget git; do
+for pkg in openbox xfce4-taskmanager ristretto xarchiver galculator zathura zathura-pdf-mupdf mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git; do
   retry apk add --no-cache $pkg || echo "WARNING: $pkg could not be installed"
 done
 
@@ -115,4 +115,4 @@ cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml <<'EOF'
 EOF
 
 p 100
-touch /root/.setup_v4
+touch /root/.setup_v5

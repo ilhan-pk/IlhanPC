@@ -1,6 +1,6 @@
 # IlhanPC
 
-Android app (landscape) that runs **Alpine Linux 3.24 aarch64** with the **Xfce** desktop inside it.
+Android app (landscape) that runs **Alpine Linux 3.24** (aarch64, armv7, x86, x86_64) with the **Xfce** desktop inside it.
 App code is pure Rust on the NDK (`android-activity` NativeActivity). No Java/Kotlin, no VNC.
 
 ## How it works

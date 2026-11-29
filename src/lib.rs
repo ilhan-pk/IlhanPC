@@ -1,4 +1,4 @@
-//! IlhanPC: Alpine Linux 3.24 aarch64 + Xfce runner. Pure Rust on the NDK (android-activity NativeActivity).
+//! IlhanPC: Alpine Linux 3.24 (aarch64/armv7/x86/x86_64) + Xfce runner. Pure Rust on the NDK (android-activity NativeActivity).
 
 mod boot;
 mod fb;

@@ -3,5 +3,5 @@ build/
 .gradle/
 local.properties
 app/src/main/jniLibs/
-app/src/main/assets/rootfs.bin
+app/src/main/assets/rootfs-*.bin
 *.apk
