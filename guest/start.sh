@@ -152,6 +152,17 @@ Terminal=false
 Categories=System;
 DSK
 
+cat > /usr/local/share/applications/ilhanpc-gpu-check.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=GPU experiment (check / Turnip)
+Comment=Experimental: test whether the phone GPU can be used
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-gpu-check"
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;
+DSK
+
 # Chromium launcher (rewritten on every start so tuning changes apply without reinstalling).
 if [ -x /usr/bin/chromium ]; then
   cat > /usr/local/bin/chromium-proot <<'CHR'
