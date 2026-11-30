@@ -367,6 +367,11 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
 fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<bool> {
     let marker = p.data.join(".extracted-ubuntu");
     if marker.exists() {
+        // The small Alpine helper was only needed for the download: free its space.
+        if p.helper.exists() {
+            let _ = fs::remove_dir_all(&p.helper);
+        }
+        let _ = fs::remove_file(p.data.join(".extracted-helper"));
         sh.log("Ubuntu already unpacked");
         return Ok(true);
     }
@@ -428,6 +433,8 @@ fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<b
     let n = extract_targz(File::open(&tarball)?, &p.rootfs, sh)?;
     let _ = fs::remove_file(&tarball);
     fs::write(&marker, b"ok")?;
+    let _ = fs::remove_dir_all(&p.helper);
+    let _ = fs::remove_file(&helper_mark);
     sh.log(format!("Ubuntu unpacked ({n} entries)"));
     Ok(true)
 }
