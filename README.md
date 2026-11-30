@@ -28,3 +28,29 @@ Local: `./scripts/fetch_rootfs.sh && ./scripts/fetch_proot.sh && cargo ndk -t ar
 - `targetSdk` is 28 so the guest may exec from app storage. Sideload only.
 - Logs from the guest: `files/guest.log` in the app's private storage.
 - Android may kill the background process; there is no foreground service (that needs Java).
+
+## Beta release for testers
+
+1. Push your changes to `main`, then create and push a tag:
+   `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`
+2. GitHub Actions builds the APK and publishes a **pre-release** named `IlhanPC v0.1.0-beta.1` with
+   `IlhanPC-v0.1.0-beta.1.apk` and a `.sha256` checksum attached. Tags with a `-` (like `-beta.1`) are pre-releases.
+   The next beta uses a new tag, for example `v0.1.0-beta.2`.
+3. Download page: put the repository on GitHub Pages (Settings > Pages > Deploy from a branch > `main` > `/docs`).
+   The page in `docs/` reads the newest release by itself, nothing to edit per release.
+4. Testers need to be able to open the releases: the repository must be public. If it is public, keep the signing
+   key out of it: add the repository secrets `KEYSTORE_B64` (`base64 -w0 ilhanpc.keystore`) and `KEYSTORE_PASSWORD`,
+   then remove `ilhanpc.keystore` from the repository (CI signs with the secrets, same key, updates still install).
+
+## Alpine Linux or Ubuntu
+
+On the very first start (fresh install) the app asks which system to set up:
+
+- **Alpine Linux 3.24** (bundled in the APK, small and fast, Chromium can be added from the menu).
+- **Ubuntu 24.04 LTS** (downloaded on demand): a small Alpine helper downloads the official `ubuntu-base` image from
+  `cdimage.ubuntu.com` over https, checks its SHA-256 against the list on the same server, the app unpacks it, then
+  `guest/ubuntu-setup.sh` installs Xvfb, Xfce panel/desktop, Openbox and everyday tools with apt.
+
+The choice is stored in `.distro` in the app data; existing Alpine installs are never asked. Ubuntu has no 32-bit x86
+image, so that button is disabled on x86 phones. No web browser is installed on Ubuntu yet (Chromium/Firefox are snaps there).
+To switch later, clear the app data in Android (a second system is not kept side by side yet).

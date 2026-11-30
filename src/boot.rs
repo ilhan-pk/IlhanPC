@@ -24,8 +24,22 @@ const START_SH: &str = include_str!("../guest/start.sh");
 const WINE_SH: &str = include_str!("../guest/wine-setup.sh");
 const GPU_SH: &str = include_str!("../guest/gpu-check.sh");
 const PERF_SH: &str = include_str!("../guest/perf-report.sh");
-const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Alpine as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
+const UBUNTU_SETUP_SH: &str = include_str!("../guest/ubuntu-setup.sh");
+const UBUNTU_FETCH_SH: &str = include_str!("../guest/ubuntu-fetch.sh");
+const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Linux as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
+
+/// True when the user chose Ubuntu (read from the `.distro` file when `Paths` is created).
+pub static UBUNTU: AtomicBool = AtomicBool::new(false);
+
+/// Name of the chosen system for the status screen.
+pub fn distro_title() -> String {
+    if UBUNTU.load(Ordering::SeqCst) {
+        "Ubuntu 24.04 LTS".to_string()
+    } else {
+        "Alpine Linux 3.24".to_string()
+    }
+}
 /// Guest screen height cap. Lower = faster/smoother (Android scales it up in hardware), higher = sharper.
 const GUEST_MAX_HEIGHT: u32 = 576;
 
@@ -68,6 +82,9 @@ pub struct Paths {
     pub libdir: PathBuf,
     pub ptmp: PathBuf,
     pub log: PathBuf,
+    /// Small Alpine system used only to download the Ubuntu image.
+    pub helper: PathBuf,
+    pub ubuntu: bool,
 }
 
 impl Paths {
@@ -82,8 +99,12 @@ impl Paths {
             .filter_map(|p| Path::new(p).parent().map(|d| d.to_path_buf()))
             .next()
             .ok_or("cannot find native lib dir (libilhanpc.so not in /proc/self/maps)")?;
+        let ubuntu = fs::read_to_string(data.join(".distro")).map(|t| t.trim() == "ubuntu").unwrap_or(false);
+        UBUNTU.store(ubuntu, Ordering::SeqCst);
         Ok(Paths {
-            rootfs: data.join("rootfs"),
+            rootfs: data.join(if ubuntu { "rootfs-ubuntu" } else { "rootfs" }),
+            helper: data.join("rootfs-boot"),
+            ubuntu,
             ptmp: data.join("ptmp"),
             log: data.join("guest.log"),
             data,
@@ -191,8 +212,13 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     }
     stage_libs(p)?;
 
+    if p.ubuntu && !prepare_ubuntu(app, p, sh)? {
+        return Ok(());
+    }
     let marker = p.data.join(".extracted");
-    if !marker.exists() {
+    if p.ubuntu {
+        sh.log("Ubuntu system ready");
+    } else if !marker.exists() {
         sh.phase.store(PH_EXTRACT, Ordering::SeqCst);
         sh.log(format!("Unpacking Alpine Linux 3.24 {ALPINE_ARCH} rootfs (first run)..."));
         let _ = fs::remove_dir_all(&p.rootfs);
@@ -208,7 +234,8 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     fs::create_dir_all(p.rootfs.join("root"))?;
     fs::create_dir_all(p.rootfs.join("tmp"))?;
     let _ = fs::create_dir_all(p.rootfs.join("sdcard"));
-    fs::write(p.rootfs.join("root/setup.sh"), SETUP_SH)?;
+    let setup_text = if p.ubuntu { UBUNTU_SETUP_SH } else { SETUP_SH };
+    fs::write(p.rootfs.join("root/setup.sh"), setup_text)?;
     fs::write(p.rootfs.join("root/start.sh"), START_SH)?;
     // Optional Windows (.exe) support script, inside Alpine and in the phone's shared storage folder.
     let _ = fs::create_dir_all(p.rootfs.join("usr/local/bin"));
@@ -230,11 +257,14 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     }
 
     // The setup script is incremental (installs only what is missing), so it simply runs again whenever its text changes.
-    let rev = format!("{:016x}", SETUP_SH.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
+    let rev = format!("{:016x}", setup_text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)));
     let rev_file = p.rootfs.join("root/.setup_rev");
     if fs::read_to_string(&rev_file).ok().as_deref() != Some(rev.as_str()) {
         sh.phase.store(PH_INSTALL, Ordering::SeqCst);
-        sh.log("Checking / installing desktop packages with apk (only missing ones are downloaded)...");
+        sh.log(format!(
+            "Checking / installing desktop packages with {} (only missing ones are downloaded)...",
+            if p.ubuntu { "apt" } else { "apk" }
+        ));
         let mut child = proot(p, sh, &["/bin/sh", "/root/setup.sh"])?;
         loop {
             if sh.quit.load(Ordering::SeqCst) {
@@ -332,6 +362,95 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     }
 }
 
+/// Ubuntu first run: a small Alpine helper downloads and verifies the official Ubuntu base image (it has curl and
+/// certificates), then the app unpacks it. Ok(false) means the app was closed meanwhile.
+fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<bool> {
+    let marker = p.data.join(".extracted-ubuntu");
+    if marker.exists() {
+        sh.log("Ubuntu already unpacked");
+        return Ok(true);
+    }
+    let deb_arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else if cfg!(target_arch = "arm") {
+        "armhf"
+    } else if cfg!(target_arch = "x86_64") {
+        "amd64"
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "Ubuntu 24.04 has no image for 32-bit x86. Clear the app data and choose Alpine Linux instead.",
+        ));
+    };
+
+    sh.phase.store(PH_EXTRACT, Ordering::SeqCst);
+    let helper_mark = p.data.join(".extracted-helper");
+    if !helper_mark.exists() {
+        sh.log(format!("Unpacking the small helper system ({ALPINE_ARCH})..."));
+        let _ = fs::remove_dir_all(&p.helper);
+        fs::create_dir_all(&p.helper)?;
+        extract_rootfs(app, &p.helper, sh)?;
+        fs::write(&helper_mark, b"ok")?;
+    }
+    fs::create_dir_all(p.helper.join("root"))?;
+    fs::create_dir_all(p.helper.join("tmp"))?;
+    fs::create_dir_all(p.helper.join("mnt/data"))?;
+    fs::write(p.helper.join("root/ub-fetch.sh"), UBUNTU_FETCH_SH)?;
+
+    sh.phase.store(PH_INSTALL, Ordering::SeqCst);
+    sh.progress.store(0, Ordering::SeqCst);
+    sh.log("Downloading the official Ubuntu 24.04 LTS base image (first run, needs internet)...");
+    let binds = [(p.data.display().to_string(), "/mnt/data".to_string())];
+    let progress_file = p.helper.join("root/.progress");
+    let mut child = proot_in(p, sh, &p.helper, &binds, &["/bin/sh", "/root/ub-fetch.sh", deb_arch])?;
+    loop {
+        if sh.quit.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            return Ok(false);
+        }
+        if let Ok(t) = fs::read_to_string(&progress_file) {
+            if let Ok(n) = t.trim().parse::<u32>() {
+                sh.progress.store(n.min(100), Ordering::SeqCst);
+            }
+        }
+        match child.try_wait()? {
+            Some(st) if st.success() => break,
+            Some(st) => return Err(io::Error::new(io::ErrorKind::Other, format!("Ubuntu download failed, exit status: {st}"))),
+            None => std::thread::sleep(Duration::from_millis(400)),
+        }
+    }
+
+    sh.phase.store(PH_EXTRACT, Ordering::SeqCst);
+    sh.log("Unpacking Ubuntu...");
+    let tarball = p.data.join("ubuntu-base.tar.gz");
+    let _ = fs::remove_dir_all(&p.rootfs);
+    fs::create_dir_all(&p.rootfs)?;
+    let n = extract_targz(File::open(&tarball)?, &p.rootfs, sh)?;
+    let _ = fs::remove_file(&tarball);
+    fs::write(&marker, b"ok")?;
+    sh.log(format!("Ubuntu unpacked ({n} entries)"));
+    Ok(true)
+}
+
+fn extract_targz<R: Read>(r: R, dest: &Path, sh: &Shared) -> io::Result<usize> {
+    let gz = flate2::read::GzDecoder::new(r);
+    let mut ar = tar::Archive::new(gz);
+    ar.set_preserve_permissions(true);
+    ar.set_unpack_xattrs(false);
+    let mut n = 0usize;
+    for entry in ar.entries()? {
+        let mut entry = entry?;
+        if let Err(e) = entry.unpack_in(dest) {
+            sh.log(format!("skip {:?}: {e}", entry.path().ok()));
+        }
+        n += 1;
+        if n % 200 == 0 {
+            sh.log(format!("  unpacked {n} entries"));
+        }
+    }
+    Ok(n)
+}
+
 /// libtalloc must be called libtalloc.so.2 to satisfy proot's DT_NEEDED, so we copy it into the data dir.
 fn stage_libs(p: &Paths) -> io::Result<()> {
     let dir = p.data.join("lib");
@@ -365,7 +484,13 @@ fn extract_rootfs(app: &AndroidApp, dest: &Path, sh: &Shared) -> io::Result<usiz
 }
 
 fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
+    proot_in(p, sh, &p.rootfs, &[], cmd)
+}
+
+/// Starts `cmd` inside the system at `root`; `extra` are additional (phone path, guest path) bind mounts.
+fn proot_in(p: &Paths, sh: &Arc<Shared>, root: &Path, extra: &[(String, String)], cmd: &[&str]) -> io::Result<Child> {
     sh.log(format!("$ proot ... {}", cmd.join(" ")));
+    let extra_binds: Vec<String> = extra.iter().flat_map(|(a, b)| ["-b".to_string(), format!("{a}:{b}")]).collect();
     // Phone storage inside the guest as /sdcard (needs the storage permission in Android).
     let sdcard_bind: Vec<String> = if Path::new("/storage/emulated/0").exists() {
         vec!["-b".to_string(), "/storage/emulated/0:/sdcard".to_string()]
@@ -377,11 +502,12 @@ fn proot(p: &Paths, sh: &Arc<Shared>, cmd: &[&str]) -> io::Result<Child> {
         .env("PROOT_TMP_DIR", &p.ptmp)
         .env("LD_LIBRARY_PATH", format!("{}:{}", p.data.join("lib").display(), p.libdir.display()))
         .args(["--link2symlink", "-0", "--kill-on-exit", "-r"])
-        .arg(&p.rootfs)
+        .arg(root)
         .args(["-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root"])
         .arg("-b")
-        .arg(format!("{}:/dev/shm", p.rootfs.join("tmp").display()))
+        .arg(format!("{}:/dev/shm", root.join("tmp").display()))
         .args(&sdcard_bind)
+        .args(&extra_binds)
         .args([
             "/usr/bin/env",
             "-i",

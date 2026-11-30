@@ -124,13 +124,19 @@ cat > /root/.config/openbox/rc.xml <<'XML'
   <desktops><number>1</number></desktops>
 </openbox_config>
 XML
-# Default window theme: Onyx (dark, modern). Falls back to Clearlooks when Onyx is not installed.
-if [ -d /usr/share/themes/Onyx/openbox-3 ]; then
-  sed -i 's|<name>Clearlooks</name>|<name>Onyx</name>|' /root/.config/openbox/rc.xml
-fi
+# Default window theme: Onyx, else its variant Onyx-Citrus (that is what Alpine ships), else Clearlooks.
+for T in Onyx Onyx-Citrus; do
+  if [ -d "/usr/share/themes/$T/openbox-3" ]; then
+    sed -i "s|<name>Clearlooks</name>|<name>$T</name>|" /root/.config/openbox/rc.xml
+    break
+  fi
+done
 cat > /root/session.sh <<'SES'
 #!/bin/sh
-command -v openbox >/dev/null 2>&1 || apk add --no-cache openbox >/dev/null 2>&1
+if ! command -v openbox >/dev/null 2>&1; then
+  if command -v apk >/dev/null 2>&1; then apk add --no-cache openbox >/dev/null 2>&1
+  elif command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openbox >/dev/null 2>&1; fi
+fi
 if command -v openbox >/dev/null 2>&1; then
   echo openbox > /tmp/wm
   openbox &
@@ -170,6 +176,7 @@ chmod 755 /root/Desktop/*.desktop 2>/dev/null
 
 # Optional Windows (.exe) support: menu entry that runs the setup script in a terminal.
 mkdir -p /usr/local/share/applications
+if [ -f /etc/alpine-release ]; then
 cat > /usr/local/share/applications/ilhanpc-wine-setup.desktop <<'DSK'
 [Desktop Entry]
 Type=Application
@@ -180,7 +187,9 @@ Icon=wine
 Terminal=false
 Categories=System;
 DSK
+fi
 
+if [ -f /etc/alpine-release ]; then
 cat > /usr/local/share/applications/ilhanpc-gpu-check.desktop <<'DSK'
 [Desktop Entry]
 Type=Application
@@ -191,6 +200,7 @@ Icon=utilities-system-monitor
 Terminal=false
 Categories=System;
 DSK
+fi
 
 cat > /usr/local/share/applications/ilhanpc-perf.desktop <<'DSK'
 [Desktop Entry]
@@ -202,6 +212,19 @@ Icon=utilities-system-monitor
 Terminal=false
 Categories=System;
 DSK
+
+if [ -f /etc/alpine-release ]; then
+cat > /usr/local/share/applications/ilhanpc-install-chromium.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Install Chromium (optional)
+Comment=Download the Chromium web browser (large, needs internet)
+Exec=xfce4-terminal --hold -e "sh -c 'apk update && apk add chromium && echo && echo Chromium installed. Close the app and open it again.'"
+Icon=chromium
+Terminal=false
+Categories=System;Network;
+DSK
+fi
 
 # Chromium launcher (rewritten on every start so tuning changes apply without reinstalling).
 if [ -x /usr/bin/chromium ]; then
@@ -215,6 +238,20 @@ exec /usr/bin/chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --no-z
   --disable-features=TranslateUI,MediaRouter,OptimizationHints,BackForwardCache,CalculateNativeWinOcclusion,AudioServiceOutOfProcess --force-device-scale-factor=1 "$@"
 CHR
   chmod 755 /usr/local/bin/chromium-proot
+  cat > /usr/local/share/applications/chromium.desktop <<'DSK'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chromium
+GenericName=Web Browser
+Exec=/usr/local/bin/chromium-proot %U
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+DSK
+  cp /usr/local/share/applications/chromium.desktop /root/Desktop/ 2>/dev/null
+  chmod 755 /root/Desktop/chromium.desktop 2>/dev/null
 fi
 
 # Slow caches (installed packages changed): rebuilt in the background so they never delay the desktop.

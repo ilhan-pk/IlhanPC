@@ -44,6 +44,20 @@ jobs:
       - name: Build Rust lib with the NDK
         run: export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}" && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86 -t x86_64 --platform 26 -o app/src/main/jniLibs build --release
 
+      - name: Signing key from GitHub secrets (optional)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Signing with the key from GitHub secrets"
+          else
+            echo "No signing secrets set: using the key in the repository"
+          fi
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -56,8 +70,23 @@ jobs:
           name: IlhanPC-apk
           path: app/build/outputs/apk/release/*.apk
 
-      - name: Attach to release
+      - name: Name the release files (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk "dist/IlhanPC-${GITHUB_REF_NAME}.apk"
+          (cd dist && sha256sum "IlhanPC-${GITHUB_REF_NAME}.apk" > "IlhanPC-${GITHUB_REF_NAME}.apk.sha256")
+          ls -la dist
+
+      - name: Publish GitHub release (tags like v0.1.0-beta.1 become a pre-release)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          files: dist/*
+          name: IlhanPC ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          body: |
+            **Beta build for testers.** Install over the previous version (same signing key).
+            Android 8.0+ (API 26). First start downloads and sets up Alpine Linux (internet needed).
+            Verify the download with the `.sha256` file.

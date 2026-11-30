@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IlhanPC – Linux desktop for Android</title>
+<meta name="description" content="Download the IlhanPC beta: a full Alpine Linux desktop that runs as an Android app.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1017">
+<link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --night: #0b1017;
+    --slope: #121a24;
+    --line: #243244;
+    --snow: #eaf0f6;
+    --haze: #9aa8b8;
+    --ice: #a9dcfb;
+    --ice-deep: #6fb7e6;
+    --on-ice: #06131d;
+    --warn: #f2c879;
+    --font: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--night);
+    color: var(--snow);
+    font-family: var(--font);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--ice); text-underline-offset: 3px; }
+  a:hover { color: #fff; }
+  :focus-visible { outline: 3px solid var(--ice); outline-offset: 3px; border-radius: 6px; }
+  .wrap { width: min(1080px, 100% - 32px); margin-inline: auto; }
+
+  /* Hero */
+  header.hero { position: relative; padding: clamp(40px, 8vw, 96px) 0 0; overflow: hidden; }
+  .hero-grid { display: grid; gap: 32px; align-items: center; }
+  .hero-art { order: -1; width: min(170px, 42%); }
+  .hero-art img { display: block; width: 100%; height: auto; }
+  h1 {
+    margin: 0 0 18px;
+    font-size: clamp(2.4rem, 6.2vw, 4.3rem);
+    line-height: 0.98;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    font-variation-settings: "opsz" 96;
+  }
+  .lede { margin: 0 0 28px; max-width: 46ch; color: var(--haze); font-size: 1.1875rem; }
+  @media (min-width: 880px) {
+    .hero-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 56px; }
+    .hero-art { order: 0; width: 100%; justify-self: end; max-width: 430px; }
+  }
+
+  /* Ridge line: drawn once on load */
+  .ridge { display: block; width: 100%; height: clamp(70px, 12vw, 130px); margin-top: clamp(28px, 5vw, 56px); }
+  .ridge path { fill: none; stroke: var(--ice); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round;
+    stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 2.2s cubic-bezier(.3,.6,.2,1) .15s forwards; }
+  .ridge .base { stroke: var(--line); stroke-dasharray: none; stroke-dashoffset: 0; animation: none; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) { .ridge path { animation: none; stroke-dashoffset: 0; } }
+
+  /* Download panel */
+  .get { background: var(--slope); border: 1px solid var(--line); border-radius: 16px; padding: 22px; max-width: 520px; }
+  .get-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  .get-title { font-size: 1.0625rem; color: var(--haze); }
+  .ver { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; }
+  .badge { font-size: 0.8125rem; font-weight: 600; color: var(--on-ice); background: var(--warn); border-radius: 999px; padding: 2px 10px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 18px; color: var(--haze); font-size: 0.9375rem; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px;
+    background: var(--ice); color: var(--on-ice); font: inherit; font-weight: 800; font-size: 1.125rem;
+    border-radius: 12px; text-decoration: none; border: 0; cursor: pointer;
+  }
+  .btn:hover { background: #fff; color: var(--on-ice); }
+  .btn[aria-disabled="true"] { background: var(--line); color: var(--haze); pointer-events: none; }
+  .links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 16px; font-size: 0.9375rem; }
+  .note { margin: 14px 0 0; color: var(--haze); font-size: 0.9375rem; }
+
+  /* Sections */
+  main section { padding: clamp(44px, 7vw, 80px) 0 0; }
+  h2 { margin: 0 0 20px; font-size: clamp(1.6rem, 3.6vw, 2.2rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 800; }
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 14px; max-width: 62ch; }
+  .steps li { counter-increment: s; position: relative; padding-left: 52px; }
+  .steps li::before {
+    content: counter(s); position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%;
+    border: 1px solid var(--ice-deep); color: var(--ice); display: grid; place-items: center; font-weight: 800;
+  }
+  .steps strong { display: block; font-weight: 600; }
+  .steps span { color: var(--haze); }
+
+  dl.facts { margin: 0; display: grid; gap: 0; border-top: 1px solid var(--line); max-width: 820px; }
+  dl.facts div { display: grid; gap: 2px 28px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  dl.facts dt { font-weight: 800; }
+  dl.facts dd { margin: 0; color: var(--haze); max-width: 56ch; }
+  @media (min-width: 720px) { dl.facts div { grid-template-columns: 190px 1fr; } }
+
+  .tips { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; max-width: 66ch; }
+  .tips li { padding-left: 18px; border-left: 3px solid var(--ice-deep); }
+  .tips b { font-weight: 600; }
+  .tips span { color: var(--haze); }
+
+  footer { margin-top: clamp(56px, 8vw, 96px); border-top: 1px solid var(--line); padding: 26px 0 44px; color: var(--haze); font-size: 0.9375rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <h1>A full Linux desktop, running as an Android app.</h1>
+        <p class="lede">IlhanPC runs Alpine Linux with the Xfce desktop on your phone. No VNC, no second device. Touch works as a mouse, and a real mouse and keyboard work too.</p>
+
+        <div class="get" id="get" aria-live="polite">
+          <div class="get-top">
+            <span class="get-title">Latest beta</span>
+            <span class="ver" id="ver">Checking…</span>
+            <span class="badge" id="badge" hidden>Beta</span>
+          </div>
+          <div class="meta" id="meta"></div>
+          <a class="btn" id="dl" href="https://github.com/ilhan-pk/IlhanPC/releases" aria-disabled="true">Download APK</a>
+          <div class="links">
+            <a id="sum" href="https://github.com/ilhan-pk/IlhanPC/releases" hidden>Checksum (SHA-256)</a>
+            <a id="notes" href="https://github.com/ilhan-pk/IlhanPC/releases" hidden>What changed</a>
+            <a href="https://github.com/ilhan-pk/IlhanPC/releases">All releases</a>
+          </div>
+          <p class="note" id="note" hidden></p>
+        </div>
+      </div>
+      <div class="hero-art"><img src="logo.png" alt="IlhanPC logo: a penguin on a mountain ridge in front of a crescent" width="720" height="553"></div>
+    </div>
+  </div>
+  <svg class="ridge" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+    <path class="base" d="M0 119 H1200"/>
+    <path pathLength="1" d="M0 112 L150 88 L205 96 L300 58 L352 70 L470 18 L545 52 L610 40 L740 94 L800 80 L905 108 L1010 74 L1075 90 L1200 104"/>
+  </svg>
+</header>
+
+<main class="wrap">
+  <section aria-labelledby="install">
+    <h2 id="install">Install in three steps</h2>
+    <ol class="steps">
+      <li><strong>Download the APK on your phone.</strong><span>Use the button at the top. Android 8.0 or newer.</span></li>
+      <li><strong>Open the file and allow the install.</strong><span>Android asks once to allow installs from your browser or file manager. Updates install over the old version.</span></li>
+      <li><strong>Start IlhanPC, pick Alpine Linux or Ubuntu, and wait for the first setup.</strong><span>It downloads the system and the desktop, several hundred MB, so use Wi-Fi. After that it starts fast.</span></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="inside">
+    <h2 id="inside">What is inside</h2>
+    <dl class="facts">
+      <div><dt>System</dt><dd>Alpine Linux 3.24 or Ubuntu 24.04 LTS, your choice on the first start, with the Xfce panel and Openbox windows. Runs through proot, no root needed. Ubuntu is not available on 32-bit x86 phones.</dd></div>
+      <div><dt>Phones</dt><dd>One APK for 64-bit ARM, 32-bit ARM, x86 and x86_64.</dd></div>
+      <div><dt>Display</dt><dd>The desktop is drawn straight onto the screen by the app, without VNC or a remote-desktop protocol.</dd></div>
+      <div><dt>Input</dt><dd>Touch as mouse, real mouse with scroll and right-click, on-screen keyboard, and Copy and Paste buttons that use the Android clipboard.</dd></div>
+      <div><dt>Background</dt><dd>Keeps running when you switch apps, and restarts the desktop if Android stops it.</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="testers">
+    <h2 id="testers">Notes for testers</h2>
+    <ul class="tips">
+      <li><b>Heavy apps can lag.</b> <span>Inkscape and games are drawn by the CPU. Open Applications, then Performance report, and send a screenshot of the result.</span></li>
+      <li><b>If the desktop restarts by itself,</b> <span>turn on “Disable child process restrictions” in Developer options and set the battery of IlhanPC to Unrestricted.</span></li>
+      <li><b>Found a problem?</b> <span>On the status screen tap COPY LOG and send the text with your phone model and Android version.</span></li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>IlhanPC is a beta. Features and speed change between builds.</span>
+    <a href="https://github.com/ilhan-pk/IlhanPC">Source on GitHub</a>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var REPO = "ilhan-pk/IlhanPC";
+  var $ = function (id) { return document.getElementById(id); };
+  function say(msg) { var n = $("note"); n.textContent = msg; n.hidden = false; }
+  function fail(msg) { $("ver").textContent = "Not available yet"; say(msg); }
+
+  fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10", { headers: { Accept: "application/vnd.github+json" } })
+    .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (list) {
+      // /releases/latest skips pre-releases, so read the list and take the newest published build.
+      var rel = (list || []).filter(function (x) { return !x.draft; })[0];
+      if (!rel) return fail("No build has been published yet. Check back soon.");
+      var apk = (rel.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+      var sum = (rel.assets || []).filter(function (a) { return /\.sha256$/i.test(a.name); })[0];
+      $("ver").textContent = (rel.tag_name || "").replace(/^v/, "");
+      $("badge").hidden = !rel.prerelease;
+      var meta = $("meta");
+      var date = rel.published_at ? new Date(rel.published_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+      [date, apk ? (apk.size / 1048576).toFixed(0) + " MB" : "", apk ? apk.download_count + " downloads" : ""].forEach(function (t) {
+        if (!t) return; var s = document.createElement("span"); s.textContent = t; meta.appendChild(s);
+      });
+      if (apk) { $("dl").href = apk.browser_download_url; $("dl").removeAttribute("aria-disabled"); }
+      else say("This release has no APK file yet.");
+      if (sum) { $("sum").href = sum.browser_download_url; $("sum").hidden = false; }
+      if (rel.html_url) { $("notes").href = rel.html_url; $("notes").hidden = false; }
+    })
+    .catch(function () {
+      fail("Could not load the latest build. Open All releases to download it directly.");
+      $("dl").href = "https://github.com/" + REPO + "/releases"; $("dl").removeAttribute("aria-disabled");
+      $("dl").textContent = "Open releases";
+    });
+})();
+</script>
+</body>
+</html>

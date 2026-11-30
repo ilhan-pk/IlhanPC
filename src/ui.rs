@@ -163,12 +163,12 @@ impl StatusUi {
 
         // ---- header ----
         let mut y = s * 2;
-        c.text(margin, y, s, &format!("IlhanPC  -  Alpine Linux 3.24 {} + Xfce", boot::ALPINE_ARCH), BLUE);
+        c.text(margin, y, s, &format!("IlhanPC  -  {} {} + Xfce", boot::distro_title(), boot::ALPINE_ARCH), BLUE);
         y += lh;
         let (status, col) = match phase {
             boot::PH_INIT => ("Starting...".to_string(), YELLOW),
-            boot::PH_EXTRACT => ("Unpacking Alpine rootfs...".to_string(), YELLOW),
-            boot::PH_INSTALL => (format!("Installing Xfce desktop... {progress}%  (first run, needs internet)"), YELLOW),
+            boot::PH_EXTRACT => ("Unpacking the Linux system...".to_string(), YELLOW),
+            boot::PH_INSTALL => (format!("Setting up the desktop... {progress}%  (first run, needs internet)"), YELLOW),
             boot::PH_START => ("Starting desktop...".to_string(), GREEN),
             boot::PH_RUN => ("Waiting for the desktop screen...".to_string(), GREEN),
             _ => ("ERROR - see the log below. Tap COPY to copy it.".to_string(), RED),
@@ -259,6 +259,126 @@ impl StatusUi {
             c.text(c.w - margin - cell * 14, log_top + s, s, "-- scrolled --", DIM);
         }
 
+        ANativeWindow_unlockAndPost(win);
+    }
+}
+
+/// Ubuntu 24.04 has no 32-bit x86 image.
+const UBUNTU_AVAILABLE: bool = !cfg!(target_arch = "x86");
+
+/// The system the user picks on the first start.
+#[derive(Copy, Clone, PartialEq)]
+pub enum Choice {
+    Alpine,
+    Ubuntu,
+}
+
+/// First-start screen: two big buttons, Alpine Linux or Ubuntu.
+pub struct ChooserUi {
+    alpine_btn: Rect,
+    ubuntu_btn: Rect,
+    geom_set: bool,
+    note: Option<Instant>,
+}
+
+impl ChooserUi {
+    pub fn new() -> Self {
+        ChooserUi { alpine_btn: Rect::default(), ubuntu_btn: Rect::default(), geom_set: false, note: None }
+    }
+
+    pub fn reset_geometry(&mut self) {
+        self.geom_set = false;
+    }
+
+    /// Returns the choice when a button is tapped.
+    pub fn handle(&mut self, app: &AndroidApp) -> Option<Choice> {
+        let mut choice = None;
+        if let Ok(mut it) = app.input_events_iter() {
+            loop {
+                let more = it.next(|ev| {
+                    if let InputEvent::MotionEvent(m) = ev {
+                        if let MotionAction::Up = m.action() {
+                            let p = m.pointer_at_index(0);
+                            let (x, y) = (p.x(), p.y());
+                            if self.alpine_btn.hit(x, y) {
+                                choice = Some(Choice::Alpine);
+                            } else if self.ubuntu_btn.hit(x, y) {
+                                if UBUNTU_AVAILABLE {
+                                    choice = Some(Choice::Ubuntu);
+                                } else {
+                                    self.note = Some(Instant::now());
+                                }
+                            }
+                        }
+                        InputStatus::Handled
+                    } else {
+                        InputStatus::Unhandled
+                    }
+                });
+                if !more {
+                    break;
+                }
+            }
+        }
+        choice
+    }
+
+    pub unsafe fn draw(&mut self, win: *mut ANativeWindow) {
+        if !self.geom_set {
+            ANativeWindow_setBuffersGeometry(win, 0, 0, 1); // native size, RGBA_8888
+            self.geom_set = true;
+        }
+        let mut buf: ANativeWindow_Buffer = std::mem::zeroed();
+        if ANativeWindow_lock(win, &mut buf, std::ptr::null_mut()) != 0 {
+            return;
+        }
+        let mut c = Canvas { px: buf.bits as *mut u32, stride: buf.stride as usize, w: buf.width as i32, h: buf.height as i32 };
+        let s = ((c.h / 320).max(2)) as i32;
+        let cell = 8 * s;
+        let lh = cell + s * 2;
+        let margin = cell * 2;
+        c.fill(0, 0, c.w, c.h, BG);
+
+        let mut y = margin;
+        c.text(margin, y, s + 1, "Choose your Linux", BLUE);
+        y += lh + s * 6;
+        c.text(margin, y, s, "Tap one to download and set it up. This is asked only once.", DIM);
+        y += lh + s * 6;
+
+        let bw = c.w - margin * 2;
+        let bh = lh * 3 + s * 8;
+        let pad = cell;
+
+        self.alpine_btn = Rect { x: margin, y, w: bw, h: bh };
+        c.fill(margin, y, bw, bh, PANEL);
+        c.text(margin + pad, y + s * 3, s, "Alpine Linux 3.24    (recommended)", GREEN);
+        c.text(margin + pad, y + s * 3 + lh, s, "Small, fast and light on storage. Best for most phones.", TEXT);
+        c.text(margin + pad, y + s * 3 + lh * 2, s, "Chromium browser can be added from the menu.", DIM);
+        y += bh + s * 6;
+
+        self.ubuntu_btn = Rect { x: margin, y, w: bw, h: bh };
+        c.fill(margin, y, bw, bh, PANEL);
+        if UBUNTU_AVAILABLE {
+            c.text(margin + pad, y + s * 3, s, "Ubuntu 24.04 LTS", YELLOW);
+            c.text(margin + pad, y + s * 3 + lh, s, "Familiar Ubuntu with apt. Larger download, a bit slower.", TEXT);
+            c.text(margin + pad, y + s * 3 + lh * 2, s, "No web browser included yet.", DIM);
+        } else {
+            c.text(margin + pad, y + s * 3, s, "Ubuntu 24.04 LTS", DIM);
+            c.text(margin + pad, y + s * 3 + lh, s, "Not available on 32-bit x86 phones.", RED);
+        }
+        y += bh + s * 6;
+
+        c.text(margin, y, s, "Needs internet. The first setup takes several minutes.", DIM);
+        y += lh;
+        c.text(margin, y, s, "To change the system later, clear the app data in Android.", DIM);
+        if let Some(t) = self.note {
+            if t.elapsed() < Duration::from_millis(3000) {
+                y += lh + s * 4;
+                c.text(margin, y, s, "Ubuntu cannot run on this phone. Choose Alpine Linux.", RED);
+            } else {
+                self.note = None;
+            }
+        }
         ANativeWindow_unlockAndPost(win);
     }
 }

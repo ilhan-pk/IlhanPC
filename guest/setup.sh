@@ -76,8 +76,8 @@ for pkg in openbox xsetroot procps xfce4-taskmanager ristretto xarchiver galcula
   group 0 "$pkg"
 done
 p 85
-# Chromium web browser (large download).
-group 0 chromium
+# Chromium is NOT installed automatically (large download). Install it on demand from the menu
+# "Install Chromium (optional)" or with:  apk add chromium
 
 # proot cannot create namespaces, so glycin's bubblewrap sandbox (used by gdk-pixbuf to load every icon)
 # fails and Xfce aborts. Replace bwrap with a shim that just runs the command without a sandbox.
