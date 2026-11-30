@@ -42,15 +42,14 @@ Local: `./scripts/fetch_rootfs.sh && ./scripts/fetch_proot.sh && cargo ndk -t ar
    key out of it: add the repository secrets `KEYSTORE_B64` (`base64 -w0 ilhanpc.keystore`) and `KEYSTORE_PASSWORD`,
    then remove `ilhanpc.keystore` from the repository (CI signs with the secrets, same key, updates still install).
 
-## Alpine Linux or Ubuntu
+## Ubuntu by default
 
-On the very first start (fresh install) the app asks which system to set up:
+A fresh install sets up **Ubuntu 24.04 LTS**: a small Alpine helper (the only thing bundled in the APK) downloads the
+official `ubuntu-base` image from `cdimage.ubuntu.com` over https and checks its SHA-256 against the list on the same
+server, the app unpacks it, then `guest/ubuntu-setup.sh` installs Xvfb, Xfce panel/desktop, Openbox and everyday tools
+with apt. The helper is deleted again once Ubuntu is installed. The system is stored in `.distro` in the app data.
 
-- **Alpine Linux 3.24** (bundled in the APK, small and fast, Chromium can be added from the menu).
-- **Ubuntu 24.04 LTS** (downloaded on demand): a small Alpine helper downloads the official `ubuntu-base` image from
-  `cdimage.ubuntu.com` over https, checks its SHA-256 against the list on the same server, the app unpacks it, then
-  `guest/ubuntu-setup.sh` installs Xvfb, Xfce panel/desktop, Openbox and everyday tools with apt.
-
-The choice is stored in `.distro` in the app data; existing Alpine installs are never asked. Ubuntu has no 32-bit x86
-image, so that button is disabled on x86 phones. No web browser is installed on Ubuntu yet (Chromium/Firefox are snaps there).
-To switch later, clear the app data in Android (a second system is not kept side by side yet).
+- Existing Alpine installs keep running as Alpine (nothing is deleted or migrated).
+- 32-bit x86 phones get Alpine Linux, because Ubuntu 24.04 has no image for them.
+- No web browser is installed on Ubuntu yet (Chromium/Firefox are snaps there).
+- Optional: Applications > "Ubuntu look" installs the Yaru theme, icons and Ubuntu wallpaper.

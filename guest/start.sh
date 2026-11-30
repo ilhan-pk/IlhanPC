@@ -213,6 +213,19 @@ Terminal=false
 Categories=System;
 DSK
 
+if [ ! -f /etc/alpine-release ]; then
+cat > /usr/local/share/applications/ilhanpc-ubuntu-look.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Ubuntu look (Yaru theme and wallpaper)
+Comment=Make the desktop look like stock Ubuntu (needs internet)
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-ubuntu-look"
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=System;Settings;
+DSK
+fi
+
 if [ -f /etc/alpine-release ]; then
 cat > /usr/local/share/applications/ilhanpc-install-chromium.desktop <<'DSK'
 [Desktop Entry]

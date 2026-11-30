@@ -27,7 +27,15 @@ fn android_main(app: AndroidApp) {
     }
 
     let shared = Arc::new(boot::Shared::default());
-    let mut paths = match boot::Paths::new(&app) {
+    // New installs always get Ubuntu (32-bit x86 has no Ubuntu image, so it gets Alpine there).
+    // Existing installs keep the system they already have.
+    if let Some(dir) = app.internal_data_path() {
+        if !dir.join(".distro").exists() && !dir.join(".extracted").exists() {
+            let name = if cfg!(target_arch = "x86") { "alpine" } else { "ubuntu" };
+            let _ = std::fs::write(dir.join(".distro"), name);
+        }
+    }
+    let paths = match boot::Paths::new(&app) {
         Ok(p) => Some(p),
         Err(e) => {
             shared.log(format!("ERROR: {e}"));
@@ -35,17 +43,9 @@ fn android_main(app: AndroidApp) {
             None
         }
     };
-    // First start of a fresh install: ask which Linux to set up (Alpine or Ubuntu) before anything is downloaded.
-    // Existing installs (already unpacked, or a choice was made before) go straight to the normal start.
-    let mut chooser: Option<ui::ChooserUi> = None;
     if let Some(p) = &paths {
-        let fresh = !p.data.join(".distro").exists() && !p.data.join(".extracted").exists();
-        if fresh {
-            chooser = Some(ui::ChooserUi::new());
-        } else {
-            let (a, p, s) = (app.clone(), p.clone(), shared.clone());
-            std::thread::spawn(move || boot::boot(a, p, s));
-        }
+        let (a, p, s) = (app.clone(), p.clone(), shared.clone());
+        std::thread::spawn(move || boot::boot(a, p, s));
     }
 
     let mut window: Option<NativeWindow> = None;
@@ -78,9 +78,6 @@ fn android_main(app: AndroidApp) {
                         }
                         bound = false;
                         status.reset_geometry();
-                        if let Some(c) = chooser.as_mut() {
-                            c.reset_geometry();
-                        }
                     }
                     MainEvent::TerminateWindow { .. } => {
                         window = None;
@@ -93,36 +90,6 @@ fn android_main(app: AndroidApp) {
         });
 
         let phase = shared.phase.load(Ordering::SeqCst);
-
-        // First-start chooser: nothing else runs until the user taps Alpine Linux or Ubuntu.
-        if chooser.is_some() {
-            let picked = chooser.as_mut().and_then(|c| c.handle(&app));
-            if let Some(choice) = picked {
-                if let Some(p) = &paths {
-                    let name = if choice == ui::Choice::Ubuntu { "ubuntu" } else { "alpine" };
-                    let _ = std::fs::write(p.data.join(".distro"), name);
-                }
-                // Read the paths again so they point to the chosen system.
-                paths = boot::Paths::new(&app).ok();
-                if let Some(p) = &paths {
-                    shared.log(format!("System chosen: {}", boot::distro_title()));
-                    let (a, p, s) = (app.clone(), p.clone(), shared.clone());
-                    std::thread::spawn(move || boot::boot(a, p, s));
-                }
-                chooser = None;
-                status.reset_geometry();
-            } else {
-                if last_draw.elapsed() >= STATUS_FRAME {
-                    if let Some(win) = &window {
-                        if let Some(c) = chooser.as_mut() {
-                            unsafe { c.draw(win.ptr().as_ptr()) };
-                        }
-                        last_draw = Instant::now();
-                    }
-                }
-                continue;
-            }
-        }
 
         // Ask for access to the phone's storage once (shown to the user as an Android settings page).
         if !storage_checked && window.is_some() {
