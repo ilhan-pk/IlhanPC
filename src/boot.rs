@@ -23,6 +23,7 @@ const SETUP_SH: &str = include_str!("../guest/setup.sh");
 const START_SH: &str = include_str!("../guest/start.sh");
 const WINE_SH: &str = include_str!("../guest/wine-setup.sh");
 const GPU_SH: &str = include_str!("../guest/gpu-check.sh");
+const PERF_SH: &str = include_str!("../guest/perf-report.sh");
 const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Alpine as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
 /// Guest screen height cap. Lower = faster/smoother (Android scales it up in hardware), higher = sharper.
@@ -213,15 +214,18 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     let _ = fs::create_dir_all(p.rootfs.join("usr/local/bin"));
     let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-wine-setup"), WINE_SH);
     let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-gpu-check"), GPU_SH);
+    let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-perf"), PERF_SH);
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-wine-setup"), fs::Permissions::from_mode(0o755));
         let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-gpu-check"), fs::Permissions::from_mode(0o755));
+        let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-perf"), fs::Permissions::from_mode(0o755));
     }
     let shared = Path::new("/storage/emulated/0/IlhanPC");
     if fs::create_dir_all(shared).is_ok() {
         let _ = fs::write(shared.join("setup-wine.sh"), WINE_SH);
         let _ = fs::write(shared.join("gpu-check.sh"), GPU_SH);
+        let _ = fs::write(shared.join("perf-report.sh"), PERF_SH);
         let _ = fs::write(shared.join("README.txt"), SHARED_README);
     }
 

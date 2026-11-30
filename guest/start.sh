@@ -124,6 +124,10 @@ cat > /root/.config/openbox/rc.xml <<'XML'
   <desktops><number>1</number></desktops>
 </openbox_config>
 XML
+# Default window theme: Onyx (dark, modern). Falls back to Clearlooks when Onyx is not installed.
+if [ -d /usr/share/themes/Onyx/openbox-3 ]; then
+  sed -i 's|<name>Clearlooks</name>|<name>Onyx</name>|' /root/.config/openbox/rc.xml
+fi
 cat > /root/session.sh <<'SES'
 #!/bin/sh
 command -v openbox >/dev/null 2>&1 || apk add --no-cache openbox >/dev/null 2>&1
@@ -183,6 +187,17 @@ Type=Application
 Name=GPU experiment (check / Turnip)
 Comment=Experimental: test whether the phone GPU can be used
 Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-gpu-check"
+Icon=utilities-system-monitor
+Terminal=false
+Categories=System;
+DSK
+
+cat > /usr/local/share/applications/ilhanpc-perf.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Performance report
+Comment=Measure CPU, memory and proot overhead (changes nothing)
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-perf"
 Icon=utilities-system-monitor
 Terminal=false
 Categories=System;
