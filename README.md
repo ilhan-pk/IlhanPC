@@ -96,3 +96,12 @@ Applications > "Ubuntu look" still installs the Ubuntu wallpapers.
 - Applications > "Install developer tools" (`ilhanpc-devtools`): compiler, make, cmake, Python headers, common
   libraries, Node.js + npm, git, and the libraries Qt programs from pip need.
 - Qt WebEngine and Electron apps run without their sandbox (it cannot start in proot); `QT_X11_NO_MITSHM=1` is set.
+
+## Electron programs (Visual Studio Code, Discord, ...)
+
+Electron and Chrome-style programs show a grey/blank window or refuse to start in proot unless they run with
+`--no-sandbox --disable-gpu --disable-dev-shm-usage`. On every start `ilhanpc-electron --fix-menu` looks through
+`/usr/share/applications` for such programs (a `chrome-sandbox` or `app.asar` next to the binary) and puts a copy of their
+menu entry into `/usr/local/share/applications` that starts them through `/usr/local/bin/ilhanpc-electron`, which adds
+those flags (Visual Studio Code also gets its own `--user-data-dir`, which it requires as root). It also creates
+`/usr/local/bin/code`, so `code .` works in a terminal. Launchers that were not made by this tool are left alone.

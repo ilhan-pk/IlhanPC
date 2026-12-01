@@ -400,6 +400,10 @@ DSK
   chmod 755 /root/Desktop/chromium.desktop 2>/dev/null
 fi
 
+# Electron/Chromium based programs (Visual Studio Code, Discord, Chrome, ...): menu entries that start them with the
+# flags that work in proot (no sandbox, no GPU), and a "code" command for the terminal. Runs in the background.
+( sh /usr/local/bin/ilhanpc-electron --fix-menu >/dev/null 2>&1 ) &
+
 # Slow caches (installed packages changed): rebuilt in the background so they never delay the desktop.
 if [ -e /root/.need_caches ]; then
   (
