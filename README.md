@@ -84,3 +84,15 @@ proot, and on the CPU it would be far too slow). To still look like Ubuntu, a fr
 Both can be changed in Settings afterwards. To go back to the plain look: put `Adwaita` into `/root/.theme_gtk` and
 `/root/.theme_icons`, and delete `/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml` (then restart the app).
 Applications > "Ubuntu look" still installs the Ubuntu wallpapers.
+
+## Python, pip and building from source
+
+- `pip install` works anywhere. Ubuntu and Alpine normally refuse it ("externally-managed-environment", PEP 668); this
+  is a private single-user container, so `/etc/pip.conf` (written on every start) allows it. Virtual environments
+  (`python3 -m venv`) work as usual, `python3-venv`, `python3-pip`, `python3-tk`, `pipx` and `python` are installed on Ubuntu.
+- `/usr/local/bin/pip` (and `pip3`) is a thin wrapper around the real pip: `pip install tkinter` explains that tkinter
+  comes with Python (python3-tk), a package that needs a compiler gets the build tools installed once (then retried),
+  and "installed by debian" upgrade errors are retried with `--ignore-installed`.
+- Applications > "Install developer tools" (`ilhanpc-devtools`): compiler, make, cmake, Python headers, common
+  libraries, Node.js + npm, git, and the libraries Qt programs from pip need.
+- Qt WebEngine and Electron apps run without their sandbox (it cannot start in proot); `QT_X11_NO_MITSHM=1` is set.

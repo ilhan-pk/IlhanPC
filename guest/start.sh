@@ -22,6 +22,13 @@ export GTK_OVERLAY_SCROLLING=0
 export GTK_A11Y=none
 export XDG_CACHE_HOME=/root/.cache
 export MOZ_ENABLE_WAYLAND=0
+# Python / GUI toolkits installed with pip or apt: pip may install system-wide, Qt must not use shared memory with X,
+# and the Chromium-based sandboxes (Qt WebEngine, Electron) cannot start inside proot.
+export PIP_BREAK_SYSTEM_PACKAGES=1
+export QT_X11_NO_MITSHM=1
+export QTWEBENGINE_DISABLE_SANDBOX=1
+export QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu --disable-dev-shm-usage"
+export ELECTRON_DISABLE_SANDBOX=1
 # Firefox: its own sandbox cannot start inside proot (no user namespaces), so it is switched off.
 export MOZ_DISABLE_CONTENT_SANDBOX=1
 export MOZ_DISABLE_GMP_SANDBOX=1
@@ -118,6 +125,15 @@ if [ -s /root/.theme_icons ]; then
   T=$(head -n1 /root/.theme_icons | tr -cd 'A-Za-z0-9._-')
   [ -n "$T" ] && sed -i "s|\(name=\"IconThemeName\" type=\"string\" value=\)\"[^\"]*\"|\1\"$T\"|" "$CONF/xsettings.xml"
 fi
+
+# pip: Ubuntu and Alpine refuse "pip install" outside a virtual environment ("externally-managed-environment").
+# This is a private single-user container, so allow it (a venv still works as usual).
+cat > /etc/pip.conf <<'PIPCONF'
+[global]
+break-system-packages = true
+root-user-action = ignore
+disable-pip-version-check = true
+PIPCONF
 
 # Light session instead of xfce4-session + xfwm4: xfwm4 redraws a size/position tooltip on every
 # pointer move, which dropped window dragging to ~1 fps here. Openbox moves windows instantly.
@@ -307,6 +323,17 @@ Terminal=false
 Categories=System;
 DSK
 fi
+
+cat > /usr/local/share/applications/ilhanpc-devtools.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Install developer tools (compiler, Node.js)
+Comment=Compiler, Python headers, Node.js and libraries for building programs (needs internet)
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-devtools"
+Icon=applications-development
+Terminal=false
+Categories=System;Development;
+DSK
 
 cat > /usr/local/share/applications/ilhanpc-perf.desktop <<'DSK'
 [Desktop Entry]

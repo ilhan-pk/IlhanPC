@@ -31,6 +31,8 @@ const SUDO_SH: &str = include_str!("../guest/sudo.sh");
 const FIREFOX_SH: &str = include_str!("../guest/firefox-setup.sh");
 const BROWSER_SH: &str = include_str!("../guest/browser-open.sh");
 const GAMES_SH: &str = include_str!("../guest/games-setup.sh");
+const PIP_SH: &str = include_str!("../guest/pip-wrap.sh");
+const DEVTOOLS_SH: &str = include_str!("../guest/devtools-setup.sh");
 /// Default desktop wallpaper (applied once on the first start, see session.sh in start.sh).
 const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
 
@@ -44,6 +46,9 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
     ("ilhanpc-install-firefox", FIREFOX_SH),
     ("ilhanpc-browser", BROWSER_SH),
     ("ilhanpc-games", GAMES_SH),
+    ("ilhanpc-devtools", DEVTOOLS_SH),
+    ("pip", PIP_SH),
+    ("pip3", PIP_SH),
 ];
 const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Linux as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
@@ -546,7 +551,7 @@ fn proot_in(p: &Paths, sh: &Arc<Shared>, root: &Path, extra: &[(String, String)]
             "USER=root",
             "TERM=xterm-256color",
             "LANG=C.UTF-8",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin",
         ])
         .args(cmd)
         .stdin(Stdio::null())

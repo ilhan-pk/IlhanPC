@@ -77,7 +77,7 @@ p 55
 group 0 thunar mousepad
 group 1 adwaita-icon-theme hicolor-icon-theme shared-mime-info || exit 1
 p 70
-for pkg in openbox procps fonts-noto-color-emoji xfce4-taskmanager ristretto xarchiver galculator zathura mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git yaru-theme-gtk yaru-theme-icon fonts-ubuntu; do
+for pkg in openbox procps fonts-noto-color-emoji xfce4-taskmanager ristretto xarchiver galculator zathura mpv xfce4-screenshooter xfce4-appfinder nano htop curl wget git yaru-theme-gtk yaru-theme-icon fonts-ubuntu python3 python3-pip python3-venv python3-tk python-is-python3 pipx; do
   group 0 "$pkg"
 done
 p 90
