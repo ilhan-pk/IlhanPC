@@ -5,6 +5,9 @@ W="${1:-1280}"
 H="${2:-720}"
 
 export HOME=/root
+export USER=root
+export LOGNAME=root
+export BROWSER=/usr/local/bin/ilhanpc-browser
 export DISPLAY=:0
 export XDG_RUNTIME_DIR=/tmp/xdg
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
@@ -19,6 +22,12 @@ export GTK_OVERLAY_SCROLLING=0
 export GTK_A11Y=none
 export XDG_CACHE_HOME=/root/.cache
 export MOZ_ENABLE_WAYLAND=0
+# Firefox: its own sandbox cannot start inside proot (no user namespaces), so it is switched off.
+export MOZ_DISABLE_CONTENT_SANDBOX=1
+export MOZ_DISABLE_GMP_SANDBOX=1
+export MOZ_DISABLE_RDD_SANDBOX=1
+export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+export MOZ_FAKE_NO_SANDBOX=1
 # Heavy apps (Inkscape, SuperTux, games): tune the CPU software renderer (llvmpipe) and SDL.
 NCPU=$(nproc 2>/dev/null || echo 4); [ "$NCPU" -gt 8 ] && NCPU=8
 export GALLIUM_DRIVER=llvmpipe
@@ -153,11 +162,33 @@ trap cleanup EXIT
 
 # Wallpaper and desktop icons come from xfdesktop; it restarts by itself if it ever dies.
 # The plain colour only shows for the first second until xfdesktop has painted.
-command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#1e6f8c' -cursor_name left_ptr
+command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#000000' -cursor_name left_ptr
 sup xfdesktop
 sleep 1
 sup xfsettingsd --no-daemon
 sup xfce4-panel --disable-wm-check
+# First start only: the IlhanPC wallpaper. Afterwards the choice is the user's (Desktop Settings), this never runs again.
+if [ ! -e /root/.wallpaper_done ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
+  (
+    WP=/usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png
+    n=0
+    keys=
+    while [ $n -lt 20 ]; do
+      keys=$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep '/last-image$')
+      [ -n "$keys" ] && break
+      n=$((n + 1))
+      sleep 1
+    done
+    # xfdesktop did not create its settings in time: write them for the usual monitor names.
+    [ -n "$keys" ] || keys="/backdrop/screen0/monitor0/workspace0/last-image /backdrop/screen0/monitorscreen/workspace0/last-image"
+    for k in $keys; do
+      base=${k%/last-image}
+      xfconf-query -c xfce4-desktop -p "$k" -n -t string -s "$WP" 2>/dev/null
+      xfconf-query -c xfce4-desktop -p "$base/image-style" -n -t int -s 5 2>/dev/null
+    done
+    touch /root/.wallpaper_done
+  ) &
+fi
 # Slim panel (applies live).
 sleep 3
 xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 24 2>/dev/null
@@ -172,7 +203,53 @@ for f in xfce4-terminal thunar mousepad; do
   [ -f "/usr/share/applications/$f.desktop" ] && [ ! -e "/root/Desktop/$f.desktop" ] && cp "/usr/share/applications/$f.desktop" /root/Desktop/
 done
 [ -f /usr/local/share/applications/chromium.desktop ] && cp /usr/local/share/applications/chromium.desktop /root/Desktop/
+[ -f /usr/share/applications/firefox.desktop ] && [ -x /usr/lib/firefox/firefox ] && [ ! -e /root/Desktop/firefox.desktop ] && cp /usr/share/applications/firefox.desktop /root/Desktop/
 chmod 755 /root/Desktop/*.desktop 2>/dev/null
+
+# Default web browser. The globe icon in the panel and links in other programs call "exo-open --launch WebBrowser",
+# which fails with "Input/output error" when no browser exists. Point it at ilhanpc-browser instead: that opens
+# Firefox/Chromium, or offers to install Firefox. A choice made later in Settings > Preferred Applications is kept.
+mkdir -p /root/.local/share/xfce4/helpers /root/.config/xfce4
+cat > /root/.local/share/xfce4/helpers/custom-WebBrowser.desktop <<'HLP'
+[Desktop Entry]
+NoDisplay=true
+Version=1.0
+Encoding=UTF-8
+Type=X-XFCE-Helper
+X-XFCE-Category=WebBrowser
+X-XFCE-CommandsWithParameter=/usr/local/bin/ilhanpc-browser "%s"
+Icon=web-browser
+Name=custom-WebBrowser
+X-XFCE-Commands=/usr/local/bin/ilhanpc-browser
+HLP
+if ! grep -q '^WebBrowser=' /root/.config/xfce4/helpers.rc 2>/dev/null; then
+  echo 'WebBrowser=custom-WebBrowser' >> /root/.config/xfce4/helpers.rc
+fi
+if command -v update-alternatives >/dev/null 2>&1 && [ "$(readlink -f /etc/alternatives/x-www-browser 2>/dev/null)" != /usr/local/bin/ilhanpc-browser ]; then
+  update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/ilhanpc-browser 90 >/dev/null 2>&1
+fi
+
+mkdir -p /usr/local/share/applications
+cat > /usr/local/share/applications/ilhanpc-install-firefox.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Install Web Browser (Firefox)
+Comment=Download the Firefox web browser (large, needs internet)
+Exec=xfce4-terminal --title "Install Firefox" -x sh /usr/local/bin/ilhanpc-install-firefox
+Icon=firefox
+Terminal=false
+Categories=System;Network;
+DSK
+cat > /usr/local/share/applications/ilhanpc-games.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Install games (Neverball, SuperTux)
+Comment=Download a few light games (needs internet)
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-games"
+Icon=applications-games
+Terminal=false
+Categories=System;Game;
+DSK
 
 # Optional Windows (.exe) support: menu entry that runs the setup script in a terminal.
 mkdir -p /usr/local/share/applications

@@ -53,3 +53,22 @@ with apt. The helper is deleted again once Ubuntu is installed. The system is st
 - 32-bit x86 phones get Alpine Linux, because Ubuntu 24.04 has no image for them.
 - No web browser is installed on Ubuntu yet (Chromium/Firefox are snaps there).
 - Optional: Applications > "Ubuntu look" installs the Yaru theme, icons and Ubuntu wallpaper.
+
+## Web browser, games and sudo
+
+- **Web browser:** none is installed automatically. The globe icon in the panel (and links in other programs) runs
+  `ilhanpc-browser`: it opens Firefox or Chromium if one exists, otherwise it offers to install Firefox in a terminal.
+  On Ubuntu the browser comes from Mozilla's own apt repository (https://packages.mozilla.org/apt), because Ubuntu's
+  Firefox/Chromium packages are Snap stubs and Snap cannot run in proot. The repository key is fingerprint-checked
+  before use. Only 64-bit CPUs (arm64, amd64) are supported. Also in the menu: Applications > "Install Web Browser (Firefox)".
+- **Games:** Applications > "Install games (Neverball, SuperTux)" installs them on demand. A program that is not
+  installed (for example typing `neverball` in the program launcher) simply fails with "No such file or directory".
+- **sudo:** `sudo` works in the terminal and in scripts. The whole system already runs as root inside proot, so
+  `/usr/local/bin/sudo` is a small wrapper that accepts the usual options (`-i`, `-s`, `-E`, `-H`, `-n`, `-S`, `-e`,
+  `-l`, `VAR=value`) and runs the command with no password. `sudo -u <other user>` is refused (there are no other users).
+
+## Wallpaper
+
+The first start sets the IlhanPC logo wallpaper (`guest/wallpaper.png`, stored in the guest as
+`/usr/share/backgrounds/ilhanpc/`). After that the choice belongs to the user: right-click the desktop >
+Desktop Settings. To get the default back, delete `/root/.wallpaper_done` inside the system and restart the app.

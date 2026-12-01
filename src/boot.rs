@@ -27,6 +27,24 @@ const PERF_SH: &str = include_str!("../guest/perf-report.sh");
 const UBUNTU_SETUP_SH: &str = include_str!("../guest/ubuntu-setup.sh");
 const UBUNTU_FETCH_SH: &str = include_str!("../guest/ubuntu-fetch.sh");
 const UBUNTU_LOOK_SH: &str = include_str!("../guest/ubuntu-look.sh");
+const SUDO_SH: &str = include_str!("../guest/sudo.sh");
+const FIREFOX_SH: &str = include_str!("../guest/firefox-setup.sh");
+const BROWSER_SH: &str = include_str!("../guest/browser-open.sh");
+const GAMES_SH: &str = include_str!("../guest/games-setup.sh");
+/// Default desktop wallpaper (applied once on the first start, see session.sh in start.sh).
+const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
+
+/// Small helper programs written into the guest's /usr/local/bin on every start (executable).
+const GUEST_TOOLS: &[(&str, &str)] = &[
+    ("ilhanpc-wine-setup", WINE_SH),
+    ("ilhanpc-gpu-check", GPU_SH),
+    ("ilhanpc-perf", PERF_SH),
+    ("ilhanpc-ubuntu-look", UBUNTU_LOOK_SH),
+    ("sudo", SUDO_SH),
+    ("ilhanpc-install-firefox", FIREFOX_SH),
+    ("ilhanpc-browser", BROWSER_SH),
+    ("ilhanpc-games", GAMES_SH),
+];
 const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Linux as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
 
@@ -240,16 +258,19 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     fs::write(p.rootfs.join("root/start.sh"), START_SH)?;
     // Optional Windows (.exe) support script, inside Alpine and in the phone's shared storage folder.
     let _ = fs::create_dir_all(p.rootfs.join("usr/local/bin"));
-    let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-wine-setup"), WINE_SH);
-    let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-gpu-check"), GPU_SH);
-    let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-perf"), PERF_SH);
-    let _ = fs::write(p.rootfs.join("usr/local/bin/ilhanpc-ubuntu-look"), UBUNTU_LOOK_SH);
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-ubuntu-look"), fs::Permissions::from_mode(0o755));
-        let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-wine-setup"), fs::Permissions::from_mode(0o755));
-        let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-gpu-check"), fs::Permissions::from_mode(0o755));
-        let _ = fs::set_permissions(p.rootfs.join("usr/local/bin/ilhanpc-perf"), fs::Permissions::from_mode(0o755));
+        for (name, text) in GUEST_TOOLS {
+            let path = p.rootfs.join("usr/local/bin").join(name);
+            let _ = fs::write(&path, text);
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o755));
+        }
+        let wp_dir = p.rootfs.join("usr/share/backgrounds/ilhanpc");
+        let _ = fs::create_dir_all(&wp_dir);
+        let _ = fs::write(wp_dir.join("ilhanpc-wallpaper.png"), WALLPAPER_PNG);
+        // "sudoedit" is the same wrapper under another name.
+        let _ = fs::remove_file(p.rootfs.join("usr/local/bin/sudoedit"));
+        let _ = std::os::unix::fs::symlink("sudo", p.rootfs.join("usr/local/bin/sudoedit"));
     }
     let shared = Path::new("/storage/emulated/0/IlhanPC");
     if fs::create_dir_all(shared).is_ok() {
