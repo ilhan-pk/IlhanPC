@@ -146,6 +146,11 @@ for T in Onyx Onyx-Citrus; do
     break
   fi
 done
+# Ubuntu: the left dock is a free-floating panel, which reserves no screen space. Without this, desktop icons and
+# maximized windows slide under it (clipped labels). Openbox reserves the strip (the dock is 52 px wide).
+if [ ! -f /etc/alpine-release ]; then
+  sed -i 's|<desktops>|<margins><left>52</left></margins><desktops>|' /root/.config/openbox/rc.xml
+fi
 cat > /root/session.sh <<'SES'
 #!/bin/sh
 if ! command -v openbox >/dev/null 2>&1; then
@@ -224,6 +229,10 @@ for f in xfce4-terminal thunar mousepad; do
 done
 [ -f /usr/local/share/applications/chromium.desktop ] && cp /usr/local/share/applications/chromium.desktop /root/Desktop/
 [ -f /usr/share/applications/firefox.desktop ] && [ -x /usr/lib/firefox/firefox ] && [ ! -e /root/Desktop/firefox.desktop ] && cp /usr/share/applications/firefox.desktop /root/Desktop/
+# Short labels under the icons ("Thunar File Manager" wrapped into two clipped lines).
+[ -f /root/Desktop/thunar.desktop ] && sed -i '0,/^Name=/s|^Name=.*|Name=Files|' /root/Desktop/thunar.desktop
+[ -f /root/Desktop/xfce4-terminal.desktop ] && sed -i '0,/^Name=/s|^Name=.*|Name=Terminal|' /root/Desktop/xfce4-terminal.desktop
+[ -f /root/Desktop/mousepad.desktop ] && sed -i '0,/^Name=/s|^Name=.*|Name=Text Editor|' /root/Desktop/mousepad.desktop
 chmod 755 /root/Desktop/*.desktop 2>/dev/null
 
 # Default web browser. The globe icon in the panel and links in other programs call "exo-open --launch WebBrowser",
