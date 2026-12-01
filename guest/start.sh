@@ -102,6 +102,12 @@ cat > "$CONF/xsettings.xml" <<'XML'
   </property>
 </channel>
 XML
+# Ubuntu: the Yaru theme, Yaru icons and the Ubuntu font are the default once they are installed (Alpine keeps Adwaita).
+if [ ! -f /etc/alpine-release ]; then
+  [ -d /usr/share/themes/Yaru ] && sed -i 's|\(name="ThemeName" type="string" value=\)"[^"]*"|\1"Yaru"|' "$CONF/xsettings.xml"
+  [ -d /usr/share/icons/Yaru ] && sed -i 's|\(name="IconThemeName" type="string" value=\)"[^"]*"|\1"Yaru"|' "$CONF/xsettings.xml"
+  [ -d /usr/share/fonts/truetype/ubuntu ] && sed -i 's|<property name="Gtk" type="empty">|&\n    <property name="FontName" type="string" value="Ubuntu 10"/>|' "$CONF/xsettings.xml"
+fi
 # Optional own theme: put its folder name into /root/.theme_gtk and/or /root/.theme_icons (e.g. MacTahoe-Dark).
 # Without these files nothing changes (Adwaita).
 if [ -s /root/.theme_gtk ]; then
@@ -193,6 +199,20 @@ fi
 sleep 3
 xfconf-query -c xfce4-panel -p /panels/panel-1/size -n -t int -s 24 2>/dev/null
 xfconf-query -c xfce4-panel -p /panels/panel-1/icon-size -n -t int -s 16 2>/dev/null
+# Ubuntu: dark panels and the bottom dock moved to the left edge, like the Ubuntu desktop. Done once; afterwards
+# Panel Preferences (right-click a panel) is the user's. Mode 1 = vertical, position p=14 = free vertical panel.
+if [ ! -f /etc/alpine-release ] && [ ! -e /root/.dock_done ] && xfconf-query -c xfce4-panel -p /panels/panel-2/position >/dev/null 2>&1; then
+  setp() { xfconf-query -c xfce4-panel -p "$1" -s "$3" 2>/dev/null || xfconf-query -c xfce4-panel -p "$1" -n -t "$2" -s "$3" 2>/dev/null; }
+  setp /panels/dark-mode bool true
+  setp /panels/panel-2/mode uint 1
+  setp /panels/panel-2/length-adjust bool false
+  setp /panels/panel-2/length uint 94
+  setp /panels/panel-2/size uint 52
+  setp /panels/panel-2/icon-size uint 36
+  setp /panels/panel-2/autohide-behavior uint 0
+  setp /panels/panel-2/position string 'p=14;x=0;y=26'
+  touch /root/.dock_done
+fi
 wait $WM
 SES
 chmod 755 /root/session.sh

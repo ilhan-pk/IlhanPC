@@ -72,3 +72,15 @@ with apt. The helper is deleted again once Ubuntu is installed. The system is st
 The first start sets the IlhanPC logo wallpaper (`guest/wallpaper.png`, stored in the guest as
 `/usr/share/backgrounds/ilhanpc/`). After that the choice belongs to the user: right-click the desktop >
 Desktop Settings. To get the default back, delete `/root/.wallpaper_done` inside the system and restart the app.
+
+## Ubuntu look (default)
+
+The desktop is Xfce + Openbox (GNOME, Ubuntu's own desktop, needs a GPU compositor and systemd, neither exists in
+proot, and on the CPU it would be far too slow). To still look like Ubuntu, a fresh Ubuntu install gets, with no extra step:
+
+- the Yaru theme, Yaru icons and the Ubuntu font (installed by `guest/ubuntu-setup.sh`, applied by `start.sh`),
+- dark panels, and the bottom dock moved to the left edge (done once on the first start, marker `/root/.dock_done`).
+
+Both can be changed in Settings afterwards. To go back to the plain look: put `Adwaita` into `/root/.theme_gtk` and
+`/root/.theme_icons`, and delete `/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml` (then restart the app).
+Applications > "Ubuntu look" still installs the Ubuntu wallpapers.
