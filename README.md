@@ -105,3 +105,20 @@ Electron and Chrome-style programs show a grey/blank window or refuse to start i
 menu entry into `/usr/local/share/applications` that starts them through `/usr/local/bin/ilhanpc-electron`, which adds
 those flags (Visual Studio Code also gets its own `--user-data-dir`, which it requires as root). It also creates
 `/usr/local/bin/code`, so `code .` works in a terminal. Launchers that were not made by this tool are left alone.
+
+## GNOME desktop (experiment)
+
+Applications > "Try GNOME desktop (experiment)" (Ubuntu only) opens `ilhanpc-gnome`: it downloads a minimal GNOME
+(GNOME Shell, the Ubuntu dock, Yaru) with apt and can switch the running desktop to it. It is an experiment:
+
+- GNOME only runs when asked for. The next time the app is opened it starts with Xfce again, so a GNOME that does not
+  work can never lock anyone out. If the screen stays black: close the app and open it again.
+- `start.sh` starts it as a separate session (`/root/session-gnome.sh`): the marker `/root/.try_gnome` is consumed by the
+  session loop, GNOME runs once, and when it ends (log out, crash) the next round is Xfce. It tries
+  `gnome-session-binary --builtin` (with the small session `ilhanpc-minimal`, only the Shell) and falls back to
+  `gnome-shell --x11`. Everything it prints is in `/root/gnome.log`.
+- First GNOME start only: animations off (no GPU), Yaru theme and icons, the Ubuntu dock, the logo wallpaper.
+- Back to Xfce: "Back to Xfce desktop" in the GNOME app grid, or `ilhanpc-gnome off` in a terminal, or log out.
+- Expect a few frames per second: GNOME needs a GPU compositor and here everything is drawn by the CPU. It needs several
+  hundred MB of download and about 2 GB of space. Whether it starts at all inside proot (no systemd, no logind) is the
+  question this experiment answers.

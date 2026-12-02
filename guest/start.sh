@@ -183,8 +183,9 @@ fi
 WM=$!
 
 # Restart helper: panel and settings daemon come back by themselves if they ever crash.
-sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & }
-cleanup() { pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
+SUPS=
+sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & SUPS="$SUPS $!"; }
+cleanup() { [ -n "$SUPS" ] && kill $SUPS 2>/dev/null; pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
 trap cleanup EXIT
 
 # Wallpaper and desktop icons come from xfdesktop; it restarts by itself if it ever dies.
@@ -237,6 +238,71 @@ fi
 wait $WM
 SES
 chmod 755 /root/session.sh
+
+# GNOME experiment (see ilhanpc-gnome): only runs when asked for, never by default.
+cat > /root/session-gnome.sh <<'GSES'
+#!/bin/sh
+LOG=/root/gnome.log
+echo "=== GNOME session $(date) ===" >> "$LOG"
+pkill -x openbox; pkill -x xfwm4; pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfsettingsd
+echo gnome > /tmp/wm
+export XDG_SESSION_TYPE=x11
+export XDG_CURRENT_DESKTOP=GNOME
+export XDG_SESSION_DESKTOP=gnome
+export DESKTOP_SESSION=gnome
+# GNOME needs the real dconf (the memory backend used for Xfce forgets everything).
+unset GSETTINGS_BACKEND
+mkdir -p /root/.gnome-autostart-empty
+trap 'pkill -x gnome-shell; pkill -x gnome-session-binary; pkill -x dconf-service; pkill -x gjs' EXIT
+
+# First GNOME start only: settings that suit a phone without a GPU (animations off), Yaru, Ubuntu dock, logo wallpaper.
+if [ ! -e /root/.gnome_configured ]; then
+  (
+    n=0
+    while [ $n -lt 60 ]; do
+      gsettings get org.gnome.shell enabled-extensions >/dev/null 2>&1 && break
+      n=$((n + 1))
+      sleep 1
+    done
+    gsettings set org.gnome.desktop.interface enable-animations false
+    gsettings set org.gnome.desktop.session idle-delay 0
+    [ -d /usr/share/themes/Yaru ] && gsettings set org.gnome.desktop.interface gtk-theme Yaru
+    [ -d /usr/share/icons/Yaru ] && gsettings set org.gnome.desktop.interface icon-theme Yaru
+    [ -d /usr/share/gnome-shell/extensions/ubuntu-dock@ubuntu.com ] && gsettings set org.gnome.shell enabled-extensions "['ubuntu-dock@ubuntu.com']"
+    W=/usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png
+    if [ -f "$W" ]; then
+      gsettings set org.gnome.desktop.background picture-uri "file://$W"
+      gsettings set org.gnome.desktop.background picture-uri-dark "file://$W"
+      gsettings set org.gnome.desktop.background picture-options zoom
+    fi
+    touch /root/.gnome_configured
+  ) >> "$LOG" 2>&1 &
+fi
+
+# A start counts as working when it ran for at least 20 seconds; a faster exit means "did not start", try the next way.
+try() {
+  echo "--- $*" >> "$LOG"
+  t0=$(date +%s)
+  "$@" >> "$LOG" 2>&1
+  rc=$?
+  t1=$(date +%s)
+  echo "--- ended rc=$rc after $((t1 - t0))s" >> "$LOG"
+  [ $((t1 - t0)) -ge 20 ]
+}
+if command -v gnome-session-binary >/dev/null 2>&1; then
+  try gnome-session-binary --builtin --disable-acceleration-check --session=ilhanpc-minimal --autostart=/root/.gnome-autostart-empty && exit 0
+  try gnome-session-binary --builtin --session=ilhanpc-minimal --autostart=/root/.gnome-autostart-empty && exit 0
+fi
+try gnome-shell --x11 && exit 0
+exit 1
+GSES
+chmod 755 /root/session-gnome.sh
+mkdir -p /usr/local/share/gnome-session/sessions
+cat > /usr/local/share/gnome-session/sessions/ilhanpc-minimal.session <<'GSS'
+[GNOME Session]
+Name=IlhanPC minimal GNOME
+RequiredComponents=org.gnome.Shell;
+GSS
 
 # Desktop icons (launchers must be executable to show up).
 mkdir -p /root/Desktop
@@ -321,6 +387,31 @@ Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-gpu-check"
 Icon=utilities-system-monitor
 Terminal=false
 Categories=System;
+DSK
+fi
+
+if [ ! -f /etc/alpine-release ]; then
+cat > /usr/local/share/applications/ilhanpc-gnome.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Try GNOME desktop (experiment)
+Comment=Ubuntu's own desktop instead of Xfce, slow, optional
+Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-gnome"
+Icon=ubuntu-logo-icon
+Terminal=false
+Categories=System;Settings;
+NotShowIn=GNOME;
+DSK
+cat > /usr/local/share/applications/ilhanpc-back-to-xfce.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Back to Xfce desktop
+Comment=Leave GNOME and return to the fast Xfce desktop
+Exec=sh /usr/local/bin/ilhanpc-gnome off
+Icon=system-log-out
+Terminal=false
+Categories=System;
+OnlyShowIn=GNOME;
 DSK
 fi
 
@@ -427,8 +518,20 @@ fi
   n=0
   while [ $n -lt 5 ]; do
     xrdb -merge /dev/null 2>/dev/null
+    if [ -e /root/.try_gnome ] && [ -x /usr/bin/gnome-shell ]; then
+      # Asked for with ilhanpc-gnome: one GNOME session. When it ends (log out, crash) the next round is Xfce again.
+      rm -f /root/.try_gnome
+      echo "Starting the GNOME session (experiment, log: /root/gnome.log)..."
+      dbus-launch --exit-with-session /root/session-gnome.sh
+      echo "GNOME session ended, back to Xfce"
+      sleep 2
+      continue
+    fi
+    t0=$(date +%s)
     dbus-launch --exit-with-session /root/session.sh
-    n=$((n + 1))
+    t1=$(date +%s)
+    # A session that ran for a while was not a crash loop: start counting again.
+    if [ $((t1 - t0)) -gt 60 ]; then n=0; else n=$((n + 1)); fi
     echo "Xfce session ended ($n/5), restarting in 2s..."
     sleep 2
   done
