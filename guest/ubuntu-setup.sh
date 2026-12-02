@@ -90,6 +90,9 @@ if [ ! -e /root/.gnome_off ]; then
     echo "Not enough free space for GNOME ($free MB free, about 2500 MB needed): staying on Xfce."
   else
     p 92
+    # xprop/xdpyinfo/glxinfo: used to tell whether GNOME Shell came up and to explain why not (see gnome-log.txt).
+    group 0 x11-utils
+    group 0 mesa-utils
     group 0 gnome-shell gnome-session-bin gnome-session-common dconf-gsettings-backend dconf-service gsettings-desktop-schemas libgl1-mesa-dri
     p 97
     for pkg in gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell gnome-terminal gnome-text-editor; do

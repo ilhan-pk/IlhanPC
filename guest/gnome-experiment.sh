@@ -11,9 +11,9 @@
 #   ilhanpc-gnome status      what is installed / running, and the end of the log
 #
 # If the screen stays black, close the app and open it again: a GNOME that cannot start is skipped and Xfce is used.
-# Log: /root/gnome.log
+# Log: /root/gnome.log, a copy is kept in the phone's IlhanPC folder as gnome-log.txt
 
-PKGS="gnome-shell gnome-session-bin gnome-session-common gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell dconf-gsettings-backend dconf-service gsettings-desktop-schemas libgl1-mesa-dri gnome-terminal gnome-text-editor"
+PKGS="x11-utils mesa-utils gnome-shell gnome-session-bin gnome-session-common gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell dconf-gsettings-backend dconf-service gsettings-desktop-schemas libgl1-mesa-dri gnome-terminal gnome-text-editor"
 LOG=/root/gnome.log
 export DEBIAN_FRONTEND=noninteractive
 export LANG=C.UTF-8
@@ -72,7 +72,7 @@ do_on() {
     echo "GNOME is not installed yet. Run:  ilhanpc-gnome install"
     return 1
   fi
-  rm -f /root/.try_xfce
+  rm -f /root/.try_xfce /root/.gnome_failed
   touch /root/.try_gnome
   echo "Switching to GNOME. The first start can take a minute or two and it will be slow (no GPU)."
   echo "Back to Xfce: \"Back to Xfce desktop\" in the app grid, or  ilhanpc-gnome off  in a terminal."
@@ -91,7 +91,7 @@ do_off() {
   rm -f /root/.try_gnome
   # Ending the GNOME session makes start.sh start Xfce.
   pkill -f session-gnome.sh
-  pkill -x gnome-session-binary
+  pkill -f gnome-session-binary
   pkill -x gnome-shell
   echo "Going back to Xfce ..."
 }
@@ -110,7 +110,7 @@ case "${1:-menu}" in
   default)
     case "$2" in
       off) touch /root/.gnome_off; echo "Xfce is now the desktop at every start." ;;
-      on|"") rm -f /root/.gnome_off; echo "GNOME is now the desktop at every start (Xfce is the fallback)." ;;
+      on|"") rm -f /root/.gnome_off /root/.gnome_failed; echo "GNOME is now the desktop at every start (Xfce is the fallback)." ;;
       *) echo "usage: ilhanpc-gnome default on|off"; exit 1 ;;
     esac
     ;;
@@ -118,6 +118,8 @@ case "${1:-menu}" in
     if is_installed; then echo "GNOME: installed"; else echo "GNOME: not installed"; fi
     if is_default; then echo "Default desktop: GNOME"; else echo "Default desktop: Xfce"; fi
     if is_running; then echo "GNOME session: running"; else echo "GNOME session: not running"; fi
+    [ -e /root/.gnome_failed ] && echo "GNOME did not start with this version of the app, so Xfce is used. \"ilhanpc-gnome on\" tries again."
+    echo "Log file for the phone: /sdcard/IlhanPC/gnome-log.txt (open the IlhanPC folder in the phone's file manager)"
     [ -f "$LOG" ] && { echo "--- end of $LOG:"; tail -n 25 "$LOG"; }
     ;;
   menu|*)

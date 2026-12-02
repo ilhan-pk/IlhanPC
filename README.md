@@ -115,11 +115,20 @@ GNOME (GNOME Shell with the Ubuntu dock and the Yaru theme) is the desktop at ev
 internet: several hundred MB, about 2 GB of space; if there is not enough space the step is skipped). Xfce is **not**
 removed. It stays installed as the fallback, so a GNOME that cannot start never leaves a black screen:
 
-- `start.sh` starts GNOME as a separate session (`/root/session-gnome.sh`, through `dbus-launch`). When GNOME is not
-  installed, when it ended twice in a row within 30 seconds, or when `/root/.gnome_off` exists, the Xfce session
-  (`/root/session.sh`) runs instead. Closing and opening the app tries GNOME again.
-- It tries `gnome-session-binary --builtin` (with the small session `ilhanpc-minimal`, only the Shell) and falls back to
-  `gnome-shell --x11`. Everything it prints is in `/root/gnome.log` (`ilhanpc-gnome status` shows the end of it).
+- `start.sh` starts GNOME as a separate session (`/root/session-gnome.sh`, through `dbus-launch`). The Xfce session
+  (`/root/session.sh`) runs instead when GNOME is not installed, when `/root/.gnome_off` exists, or when GNOME did not
+  start twice in a row. A GNOME that does not start is not tried again at every app start (that would be a black
+  screen of a minute or more each time): `/root/.gnome_failed` holds the checksum of the session script that failed,
+  so GNOME is tried again after an app update, with "Switch to GNOME desktop", `ilhanpc-gnome on` or `ilhanpc-gnome default on`.
+- While GNOME starts, a small window shows the end of the log instead of a black screen (closed again once GNOME Shell
+  is up). The FPS bar says `gnome starting` until then, and `gnome` afterwards.
+- Ways of starting, in this order: `gnome-shell --x11 --replace`, then `gnome-session-binary --builtin` (with the small
+  session `ilhanpc-minimal`, only the Shell; once with and once without `--disable-acceleration-check`). A way counts as
+  working when another window manager than Openbox/Xfwm4 has taken the screen (checked with `xprop`, package
+  `x11-utils`); one that shows no GNOME Shell window within 150 seconds is stopped.
+- Log: `/root/gnome.log`, including a diagnostics block (versions, missing libraries, X extensions, `glxinfo`). The end of
+  it is copied to the phone's shared folder as `IlhanPC/gnome-log.txt` (internal storage), so it can be opened and sent
+  from the file manager. `ilhanpc-gnome status` shows the end of the log too.
 - First GNOME start only: animations off (no GPU), Yaru theme and icons, the Ubuntu dock, the logo wallpaper.
 - Back to Xfce: "Back to Xfce desktop" in the GNOME app grid, or `ilhanpc-gnome off`: Xfce until the app is opened again
   (marker `/root/.try_xfce`). "Switch to GNOME desktop" in the Xfce menu, or `ilhanpc-gnome on`, switches back.
