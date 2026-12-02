@@ -1,6 +1,7 @@
 # IlhanPC
 
-Android app (landscape) that runs **Alpine Linux 3.24** (aarch64, armv7, x86, x86_64) with the **Xfce** desktop inside it.
+Android app (landscape) that runs **Ubuntu 24.04** (arm64, x86_64) with the **GNOME** desktop inside it (Xfce as the fallback);
+32-bit x86 phones and old installs run **Alpine Linux 3.24** with Xfce.
 App code is pure Rust on the NDK (`android-activity` NativeActivity). No Java/Kotlin, no VNC.
 
 ## How it works
@@ -46,12 +47,12 @@ Local: `./scripts/fetch_rootfs.sh && ./scripts/fetch_proot.sh && cargo ndk -t ar
 
 A fresh install sets up **Ubuntu 24.04 LTS**: a small Alpine helper (the only thing bundled in the APK) downloads the
 official `ubuntu-base` image from `cdimage.ubuntu.com` over https and checks its SHA-256 against the list on the same
-server, the app unpacks it, then `guest/ubuntu-setup.sh` installs Xvfb, Xfce panel/desktop, Openbox and everyday tools
+server, the app unpacks it, then `guest/ubuntu-setup.sh` installs Xvfb, GNOME, the Xfce panel/desktop (fallback), Openbox and everyday tools
 with apt. The helper is deleted again once Ubuntu is installed. The system is stored in `.distro` in the app data.
 
 - Existing Alpine installs keep running as Alpine (nothing is deleted or migrated).
 - 32-bit x86 phones get Alpine Linux, because Ubuntu 24.04 has no image for them.
-- No web browser is installed on Ubuntu yet (Chromium/Firefox are snaps there).
+- No web browser is installed on Ubuntu automatically (Chromium/Firefox are snaps there), see below.
 - Optional: Applications > "Ubuntu look" installs the Yaru theme, icons and Ubuntu wallpaper.
 
 ## Web browser, games and sudo
@@ -73,10 +74,11 @@ The first start sets the IlhanPC logo wallpaper (`guest/wallpaper.png`, stored i
 `/usr/share/backgrounds/ilhanpc/`). After that the choice belongs to the user: right-click the desktop >
 Desktop Settings. To get the default back, delete `/root/.wallpaper_done` inside the system and restart the app.
 
-## Ubuntu look (default)
+## Ubuntu look (Xfce fallback)
 
-The desktop is Xfce + Openbox (GNOME, Ubuntu's own desktop, needs a GPU compositor and systemd, neither exists in
-proot, and on the CPU it would be far too slow). To still look like Ubuntu, a fresh Ubuntu install gets, with no extra step:
+GNOME (see below) is the desktop once it is installed. The look in this section belongs to the Xfce + Openbox desktop,
+which is installed as the fallback and is what runs until GNOME is installed, or when GNOME cannot start. To look like
+Ubuntu, a fresh Ubuntu install gets, with no extra step:
 
 - the Yaru theme, Yaru icons and the Ubuntu font (installed by `guest/ubuntu-setup.sh`, applied by `start.sh`),
 - dark panels, and the bottom dock moved to the left edge (done once on the first start, marker `/root/.dock_done`).
@@ -106,19 +108,36 @@ menu entry into `/usr/local/share/applications` that starts them through `/usr/l
 those flags (Visual Studio Code also gets its own `--user-data-dir`, which it requires as root). It also creates
 `/usr/local/bin/code`, so `code .` works in a terminal. Launchers that were not made by this tool are left alone.
 
-## GNOME desktop (experiment)
+## GNOME desktop (default on Ubuntu)
 
-Applications > "Try GNOME desktop (experiment)" (Ubuntu only) opens `ilhanpc-gnome`: it downloads a minimal GNOME
-(GNOME Shell, the Ubuntu dock, Yaru) with apt and can switch the running desktop to it. It is an experiment:
+GNOME (GNOME Shell with the Ubuntu dock and the Yaru theme) is the desktop at every start once it is installed.
+`guest/ubuntu-setup.sh` adds its packages to the Ubuntu install (existing installs download them on the next start, with
+internet: several hundred MB, about 2 GB of space; if there is not enough space the step is skipped). Xfce is **not**
+removed. It stays installed as the fallback, so a GNOME that cannot start never leaves a black screen:
 
-- GNOME only runs when asked for. The next time the app is opened it starts with Xfce again, so a GNOME that does not
-  work can never lock anyone out. If the screen stays black: close the app and open it again.
-- `start.sh` starts it as a separate session (`/root/session-gnome.sh`): the marker `/root/.try_gnome` is consumed by the
-  session loop, GNOME runs once, and when it ends (log out, crash) the next round is Xfce. It tries
-  `gnome-session-binary --builtin` (with the small session `ilhanpc-minimal`, only the Shell) and falls back to
-  `gnome-shell --x11`. Everything it prints is in `/root/gnome.log`.
+- `start.sh` starts GNOME as a separate session (`/root/session-gnome.sh`, through `dbus-launch`). When GNOME is not
+  installed, when it ended twice in a row within 30 seconds, or when `/root/.gnome_off` exists, the Xfce session
+  (`/root/session.sh`) runs instead. Closing and opening the app tries GNOME again.
+- It tries `gnome-session-binary --builtin` (with the small session `ilhanpc-minimal`, only the Shell) and falls back to
+  `gnome-shell --x11`. Everything it prints is in `/root/gnome.log` (`ilhanpc-gnome status` shows the end of it).
 - First GNOME start only: animations off (no GPU), Yaru theme and icons, the Ubuntu dock, the logo wallpaper.
-- Back to Xfce: "Back to Xfce desktop" in the GNOME app grid, or `ilhanpc-gnome off` in a terminal, or log out.
-- Expect a few frames per second: GNOME needs a GPU compositor and here everything is drawn by the CPU. It needs several
-  hundred MB of download and about 2 GB of space. Whether it starts at all inside proot (no systemd, no logind) is the
-  question this experiment answers.
+- Back to Xfce: "Back to Xfce desktop" in the GNOME app grid, or `ilhanpc-gnome off`: Xfce until the app is opened again
+  (marker `/root/.try_xfce`). "Switch to GNOME desktop" in the Xfce menu, or `ilhanpc-gnome on`, switches back.
+- Xfce at every start instead: `ilhanpc-gnome default off` (creates `/root/.gnome_off`); `ilhanpc-gnome default on` undoes it.
+- Expect a few frames per second: GNOME needs a GPU compositor and here everything is drawn by the CPU. Whether it starts at
+  all inside proot (no systemd, no logind) has not been confirmed on a device yet.
+- Alpine (32-bit x86 and old installs) has no GNOME and keeps Xfce.
+
+The FPS line at the top of the screen ends with the name of the running window manager: `openbox` for the Xfce desktop,
+`gnome` for GNOME (read from `/tmp/wm` in the guest).
+
+## OpenCode (AI coding agent)
+
+Applications > "OpenCode (AI coding agent)" (Ubuntu only) runs `ilhanpc-opencode` in a terminal. The first time it asks
+to install OpenCode with the installer from its documentation (`curl -fsSL https://opencode.ai/v2/install | bash`,
+needs internet and a few hundred MB). The program ends up in `~/.opencode/bin` and is linked as `/usr/local/bin/opencode`,
+so `opencode` also works in any terminal. If the installer's program does not start here, the npm package `@opencode/cli`
+is tried (needs Node.js: Applications > "Install developer tools"). OpenCode has no model of its own: inside it type
+`/connect` and choose a provider (API key or account); `ilhanpc-opencode auth login` does the same from the shell, and any
+other arguments are passed on to `opencode`. Only 64-bit CPUs are supported; whether the Linux arm64 build runs inside
+proot has not been confirmed on a device yet.

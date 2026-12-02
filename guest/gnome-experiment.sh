@@ -1,14 +1,16 @@
 #!/bin/sh
-# GNOME desktop (Ubuntu's own, with the Ubuntu dock): an EXPERIMENT. Usually it stays off, Xfce is the desktop.
+# GNOME desktop (Ubuntu's own, with the Ubuntu dock). GNOME is the default desktop once it is installed;
+# Xfce stays installed as the fallback and is used automatically when GNOME fails to start.
 #
-#   ilhanpc-gnome            asks what to do (install / start)
-#   ilhanpc-gnome install    downloads a minimal GNOME (Ubuntu only)
-#   ilhanpc-gnome on         switches the running desktop to GNOME right now
-#   ilhanpc-gnome off        back to Xfce right now
-#   ilhanpc-gnome status     what is installed / running, and the end of the log
+#   ilhanpc-gnome             asks what to do
+#   ilhanpc-gnome install     downloads GNOME if it is not installed yet (Ubuntu only)
+#   ilhanpc-gnome on          switches the running desktop to GNOME right now
+#   ilhanpc-gnome off         back to Xfce right now (until the app is opened again)
+#   ilhanpc-gnome default on  GNOME is the desktop at every start (this is the normal state)
+#   ilhanpc-gnome default off Xfce is the desktop at every start
+#   ilhanpc-gnome status      what is installed / running, and the end of the log
 #
-# GNOME only runs when asked for: the next time IlhanPC is opened it starts with Xfce again, so a GNOME that does
-# not work can never lock you out. If the screen stays black, close the app and open it again.
+# If the screen stays black, close the app and open it again: a GNOME that cannot start is skipped and Xfce is used.
 # Log: /root/gnome.log
 
 PKGS="gnome-shell gnome-session-bin gnome-session-common gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell dconf-gsettings-backend dconf-service gsettings-desktop-schemas libgl1-mesa-dri gnome-terminal gnome-text-editor"
@@ -19,6 +21,7 @@ export LC_ALL=C.UTF-8
 
 is_installed() { [ -x /usr/bin/gnome-shell ]; }
 is_running() { pgrep -x gnome-shell >/dev/null 2>&1; }
+is_default() { [ ! -e /root/.gnome_off ]; }
 
 pause() { echo; printf "Press Enter to close. "; read -r _x; }
 
@@ -34,7 +37,7 @@ ask() { # ask "question" default(y|n)
 
 do_install() {
   if [ -f /etc/alpine-release ]; then
-    echo "The GNOME experiment is only available on Ubuntu."
+    echo "GNOME is only available on Ubuntu."
     return 1
   fi
   free=$(df -Pm /usr 2>/dev/null | awk 'NR==2 {print $4}')
@@ -69,10 +72,11 @@ do_on() {
     echo "GNOME is not installed yet. Run:  ilhanpc-gnome install"
     return 1
   fi
+  rm -f /root/.try_xfce
   touch /root/.try_gnome
   echo "Switching to GNOME. The first start can take a minute or two and it will be slow (no GPU)."
-  echo "Back to Xfce: log out in GNOME, or run  ilhanpc-gnome off  in a terminal."
-  echo "If the screen stays black: close the app and open it again, it starts with Xfce."
+  echo "Back to Xfce: \"Back to Xfce desktop\" in the app grid, or  ilhanpc-gnome off  in a terminal."
+  echo "If the screen stays black: close the app and open it again."
   sleep 2
   # Ending the Xfce session makes start.sh start the GNOME session instead.
   pkill -x openbox
@@ -82,8 +86,10 @@ do_on() {
 }
 
 do_off() {
+  # Xfce until the app is opened again (the default is not changed).
+  touch /root/.try_xfce
   rm -f /root/.try_gnome
-  # Ending the GNOME session makes start.sh start Xfce again.
+  # Ending the GNOME session makes start.sh start Xfce.
   pkill -f session-gnome.sh
   pkill -x gnome-session-binary
   pkill -x gnome-shell
@@ -101,26 +107,33 @@ case "${1:-menu}" in
   off)
     do_off
     ;;
+  default)
+    case "$2" in
+      off) touch /root/.gnome_off; echo "Xfce is now the desktop at every start." ;;
+      on|"") rm -f /root/.gnome_off; echo "GNOME is now the desktop at every start (Xfce is the fallback)." ;;
+      *) echo "usage: ilhanpc-gnome default on|off"; exit 1 ;;
+    esac
+    ;;
   status)
     if is_installed; then echo "GNOME: installed"; else echo "GNOME: not installed"; fi
+    if is_default; then echo "Default desktop: GNOME"; else echo "Default desktop: Xfce"; fi
     if is_running; then echo "GNOME session: running"; else echo "GNOME session: not running"; fi
     [ -f "$LOG" ] && { echo "--- end of $LOG:"; tail -n 25 "$LOG"; }
     ;;
   menu|*)
-    echo "=== GNOME desktop (experiment) ==="
-    echo "Ubuntu's own desktop (GNOME Shell with the Ubuntu dock) instead of Xfce."
-    echo
-    echo "  - It draws on the CPU only (the phone GPU cannot be used), so expect a few frames per second."
-    echo "  - Big download (several hundred MB) and about 2 GB of space."
-    echo "  - Nothing else changes: the next time you open IlhanPC it starts with Xfce again."
-    echo "  - It may not work at all inside proot. Then just close the app and open it again."
+    echo "=== GNOME desktop ==="
+    echo "Ubuntu's own desktop (GNOME Shell with the Ubuntu dock). It draws on the CPU only, so it is slower than Xfce."
+    echo "Xfce stays installed as the fallback: if GNOME cannot start, Xfce is used automatically."
     echo
     if ! is_installed; then
-      ask "Download and install GNOME now?" n || { pause; exit 0; }
+      ask "GNOME is not installed. Download it now (several hundred MB)?" y || { pause; exit 0; }
       do_install || { pause; exit 1; }
       echo
     fi
-    if ask "Start GNOME now?" y; then
+    if ! is_default; then
+      ask "Make GNOME the desktop at every start?" y && rm -f /root/.gnome_off
+    fi
+    if ask "Switch to GNOME now?" y; then
       do_on
     else
       pause

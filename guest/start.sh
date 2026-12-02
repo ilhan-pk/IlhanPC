@@ -174,6 +174,7 @@ if ! command -v openbox >/dev/null 2>&1; then
   elif command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openbox >/dev/null 2>&1; fi
 fi
 if command -v openbox >/dev/null 2>&1; then
+  # The FPS bar shows this word: the running window manager, "openbox" (here) or "gnome" (session-gnome.sh).
   echo openbox > /tmp/wm
   openbox &
 else
@@ -239,7 +240,7 @@ wait $WM
 SES
 chmod 755 /root/session.sh
 
-# GNOME experiment (see ilhanpc-gnome): only runs when asked for, never by default.
+# GNOME desktop (see ilhanpc-gnome): the default once installed, Xfce is the fallback.
 cat > /root/session-gnome.sh <<'GSES'
 #!/bin/sh
 LOG=/root/gnome.log
@@ -394,8 +395,8 @@ if [ ! -f /etc/alpine-release ]; then
 cat > /usr/local/share/applications/ilhanpc-gnome.desktop <<'DSK'
 [Desktop Entry]
 Type=Application
-Name=Try GNOME desktop (experiment)
-Comment=Ubuntu's own desktop instead of Xfce, slow, optional
+Name=Switch to GNOME desktop
+Comment=Ubuntu's own desktop (GNOME) instead of Xfce
 Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-gnome"
 Icon=ubuntu-logo-icon
 Terminal=false
@@ -406,12 +407,22 @@ cat > /usr/local/share/applications/ilhanpc-back-to-xfce.desktop <<'DSK'
 [Desktop Entry]
 Type=Application
 Name=Back to Xfce desktop
-Comment=Leave GNOME and return to the fast Xfce desktop
+Comment=Leave GNOME and use the lighter Xfce desktop until the app is opened again
 Exec=sh /usr/local/bin/ilhanpc-gnome off
 Icon=system-log-out
 Terminal=false
 Categories=System;
 OnlyShowIn=GNOME;
+DSK
+cat > /usr/local/share/applications/ilhanpc-opencode.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=OpenCode (AI coding agent)
+Comment=AI coding agent in the terminal. Installs itself on first use (needs internet and an account or API key)
+Exec=xfce4-terminal --title OpenCode -e "sh /usr/local/bin/ilhanpc-opencode"
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;
 DSK
 fi
 
@@ -513,17 +524,37 @@ if [ ! -e /root/.fc_done ]; then
   ( fc-cache -f >/dev/null 2>&1; touch /root/.fc_done ) &
 fi
 
-# Keep the screen alive even if the Xfce session crashes: restart it a few times.
+# Keep the screen alive: desktop sessions are restarted when they end.
+# GNOME is the default desktop once it is installed (opt out: ilhanpc-gnome default off). Xfce is the fallback: it is
+# used when GNOME is not installed, when it failed to start twice in a row, or when "Back to Xfce" was chosen
+# (/root/.try_xfce, only until the app is opened again).
+rm -f /root/.try_xfce
 (
   n=0
+  gn_fail=0
   while [ $n -lt 5 ]; do
     xrdb -merge /dev/null 2>/dev/null
-    if [ -e /root/.try_gnome ] && [ -x /usr/bin/gnome-shell ]; then
-      # Asked for with ilhanpc-gnome: one GNOME session. When it ends (log out, crash) the next round is Xfce again.
-      rm -f /root/.try_gnome
-      echo "Starting the GNOME session (experiment, log: /root/gnome.log)..."
+    want_gnome=0
+    if [ -x /usr/bin/gnome-shell ]; then
+      if [ -e /root/.try_gnome ]; then
+        want_gnome=1
+        rm -f /root/.try_gnome
+      elif [ ! -e /root/.gnome_off ] && [ ! -e /root/.try_xfce ] && [ $gn_fail -lt 2 ]; then
+        want_gnome=1
+      fi
+    fi
+    if [ $want_gnome = 1 ]; then
+      echo "Starting the GNOME session (log: /root/gnome.log)..."
+      g0=$(date +%s)
       dbus-launch --exit-with-session /root/session-gnome.sh
-      echo "GNOME session ended, back to Xfce"
+      g1=$(date +%s)
+      if [ $((g1 - g0)) -lt 30 ]; then
+        gn_fail=$((gn_fail + 1))
+        echo "GNOME ended after $((g1 - g0))s ($gn_fail/2 quick endings), see /root/gnome.log"
+      else
+        gn_fail=0
+        echo "GNOME session ended"
+      fi
       sleep 2
       continue
     fi

@@ -163,7 +163,7 @@ impl StatusUi {
 
         // ---- header ----
         let mut y = s * 2;
-        c.text(margin, y, s, &format!("IlhanPC  -  {} {} + Xfce", boot::distro_title(), boot::ALPINE_ARCH), BLUE);
+        c.text(margin, y, s, &format!("IlhanPC  -  {} {}", boot::distro_title(), boot::ALPINE_ARCH), BLUE);
         y += lh;
         let (status, col) = match phase {
             boot::PH_INIT => ("Starting...".to_string(), YELLOW),

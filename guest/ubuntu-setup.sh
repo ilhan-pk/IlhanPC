@@ -82,6 +82,22 @@ for pkg in openbox procps fonts-noto-color-emoji xfce4-taskmanager ristretto xar
 done
 p 90
 
+# GNOME is the default desktop. Xfce (above) stays installed as the fallback if GNOME ever fails to start.
+# Skipped when the user chose Xfce (ilhanpc-gnome default off) or when there is not enough space.
+if [ ! -e /root/.gnome_off ]; then
+  free=$(df -Pm /usr 2>/dev/null | awk 'NR==2 {print $4}')
+  if [ -n "$free" ] && [ "$free" -lt 2500 ] 2>/dev/null; then
+    echo "Not enough free space for GNOME ($free MB free, about 2500 MB needed): staying on Xfce."
+  else
+    p 92
+    group 0 gnome-shell gnome-session-bin gnome-session-common dconf-gsettings-backend dconf-service gsettings-desktop-schemas libgl1-mesa-dri
+    p 97
+    for pkg in gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell gnome-terminal gnome-text-editor; do
+      group 0 "$pkg"
+    done
+  fi
+fi
+
 if [ "$CHANGED" = 1 ] || [ ! -e /root/.caches_done ]; then
   echo "Updating mime database..."
   timeout 120 update-mime-database /usr/share/mime 2>/dev/null || true
