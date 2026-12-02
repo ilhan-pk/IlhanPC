@@ -278,7 +278,8 @@ fi
 # A copy of the log for the phone's file manager, refreshed while GNOME starts.
 ( while :; do copy_log; sleep 5; done ) &
 COPIER=$!
-trap 'kill $COPIER 2>/dev/null; stop_gnome; stop_status; copy_log' EXIT
+SYSBUS=
+trap 'kill $COPIER $SYSBUS 2>/dev/null; stop_gnome; stop_status; copy_log' EXIT
 
 diag() {
   echo "--- diagnostics"
@@ -295,6 +296,87 @@ diag() {
   echo "--- end diagnostics"
 }
 diag >> "$LOG" 2>&1
+
+# GNOME Shell talks to the system D-Bus (login1, UPower, colord ...). Without systemd there is no system bus, and the
+# Shell then stops at the first place that asks for it ("Could not connect: No such file or directory", seen in the log
+# of the first tests). A plain permissive bus with no services behind it makes the missing services fail the normal
+# way, like on a desktop without systemd.
+start_system_bus() {
+  mkdir -p /run/dbus
+  if [ -S /run/dbus/system_bus_socket ] && dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; then
+    echo "system bus: already running"
+    return 0
+  fi
+  rm -f /run/dbus/system_bus_socket
+  cat > /root/system-bus.conf <<'BUSCONF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=/run/dbus/system_bus_socket</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow user="*"/>
+    <allow own="*"/>
+    <allow send_type="method_call"/>
+    <allow send_type="signal"/>
+    <allow send_type="method_return"/>
+    <allow send_type="error"/>
+    <allow receive_type="method_call"/>
+    <allow receive_type="signal"/>
+    <allow receive_type="method_return"/>
+    <allow receive_type="error"/>
+  </policy>
+</busconfig>
+BUSCONF
+  dbus-daemon --config-file=/root/system-bus.conf --nofork --nopidfile >> "$LOG" 2>&1 &
+  SYSBUS=$!
+  i=0
+  while [ ! -S /run/dbus/system_bus_socket ] && [ $i -lt 50 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if [ -S /run/dbus/system_bus_socket ]; then echo "system bus: started (pid $SYSBUS)"; else echo "system bus: could not be started"; fi
+}
+
+# The Shell picks its "login manager" with a check for /run/systemd/seats and then needs systemd's login1 service.
+# There is no login1 here, so the dummy login manager (the one the Shell itself uses without systemd) is forced:
+# loginManager.js is read out of the Shell's resource file, patched, and loaded instead of the original through
+# G_RESOURCE_OVERLAYS. Done at every start, so it follows package updates.
+patch_login_manager() {
+  OVL=/root/gnome-overlay
+  rm -rf "$OVL"
+  mkdir -p "$OVL/misc"
+  got=0
+  for res in /usr/share/gnome-shell/gnome-shell-js.gresource /usr/lib/gnome-shell/*.gresource; do
+    [ -f "$res" ] || continue
+    if gresource extract "$res" /org/gnome/shell/misc/loginManager.js > "$OVL/misc/orig.js" 2>/dev/null && [ -s "$OVL/misc/orig.js" ]; then got=1; break; fi
+  done
+  if [ $got = 0 ]; then
+    echo "login manager patch: loginManager.js not found in the resource files"
+    rm -rf "$OVL"
+    return 1
+  fi
+  sed -E "s#GLib\.access\(['\"]/run/systemd/seats['\"], *0\) *>= *0#false#" "$OVL/misc/orig.js" > "$OVL/misc/loginManager.js"
+  if cmp -s "$OVL/misc/orig.js" "$OVL/misc/loginManager.js"; then
+    sed -E 's#new LoginManagerSystemd\(\)#new LoginManagerDummy()#' "$OVL/misc/orig.js" > "$OVL/misc/loginManager.js"
+  fi
+  if cmp -s "$OVL/misc/orig.js" "$OVL/misc/loginManager.js"; then
+    echo "login manager patch: loginManager.js looks different than expected, not patched"
+    rm -rf "$OVL"
+    return 1
+  fi
+  rm -f "$OVL/misc/orig.js"
+  export G_RESOURCE_OVERLAYS="/org/gnome/shell=$OVL"
+  echo "login manager patch: done (dummy login manager, no systemd needed)"
+  return 0
+}
+
+if [ -e /run/systemd/seats ]; then
+  echo "removing /run/systemd/seats (it makes the Shell expect systemd)" >> "$LOG"
+  rm -rf /run/systemd/seats
+fi
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket
+{ start_system_bus; patch_login_manager; } >> "$LOG" 2>&1
 
 # First GNOME start only: settings that suit a phone without a GPU (animations off), Yaru, Ubuntu dock, logo wallpaper.
 if [ ! -e /root/.gnome_configured ]; then
@@ -349,10 +431,22 @@ try() {
     r=$?
     # Without xprop the only sign is that the program is still running after 20 seconds.
     if [ $r = 0 ] || { [ $r = 2 ] && [ $((now - t0)) -ge 20 ]; }; then
-      ok=1
-      echo "--- GNOME Shell is up after $((now - t0))s (window manager: ${wname:-unknown})" >> "$LOG"
-      echo gnome > /tmp/wm
-      ( sleep 12; stop_status ) &
+      echo "--- GNOME Shell window after $((now - t0))s (window manager: ${wname:-unknown}), checking that it stays up" >> "$LOG"
+      # The window manager name shows up before the Shell has built its own screen (the first tests crashed 1-2 seconds
+      # after it), so it only counts as working when the process is still running 16 seconds later.
+      k=0
+      while [ $k -lt 8 ] && kill -0 "$pid" 2>/dev/null; do
+        sleep 2
+        k=$((k + 1))
+      done
+      if kill -0 "$pid" 2>/dev/null; then
+        ok=1
+        echo "--- GNOME Shell is up and stable" >> "$LOG"
+        echo gnome > /tmp/wm
+        ( sleep 3; stop_status ) &
+      else
+        echo "--- GNOME Shell stopped within 16 seconds of its window appearing" >> "$LOG"
+      fi
       break
     fi
     if [ $((now - t0)) -ge 150 ]; then

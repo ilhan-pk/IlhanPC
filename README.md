@@ -125,7 +125,17 @@ removed. It stays installed as the fallback, so a GNOME that cannot start never 
 - Ways of starting, in this order: `gnome-shell --x11 --replace`, then `gnome-session-binary --builtin` (with the small
   session `ilhanpc-minimal`, only the Shell; once with and once without `--disable-acceleration-check`). A way counts as
   working when another window manager than Openbox/Xfwm4 has taken the screen (checked with `xprop`, package
-  `x11-utils`); one that shows no GNOME Shell window within 150 seconds is stopped.
+  `x11-utils`) **and** the Shell is still running 16 seconds later (the window manager name shows up before the Shell has
+  built its own screen); one that shows no GNOME Shell window within 150 seconds is stopped.
+- What the first test log showed (mutter 46.2 starts fine as an X11 compositor on Xvfb with llvmpipe, GLX is not the
+  problem): the Shell died 3 seconds in with `Gio.IOErrorEnum: Could not connect: No such file or directory` from
+  `loginManager.js` (`LoginManagerSystemd`), because there is no systemd and so no system D-Bus. Two things in
+  `session-gnome.sh` deal with that, and both are logged:
+  - a plain system bus (`dbus-daemon` with `/root/system-bus.conf`, no services behind it, listening on
+    `/run/dbus/system_bus_socket`) is started for the session, so every service that is missing fails the normal way;
+  - the Shell's own `loginManager.js` is read from `/usr/share/gnome-shell/gnome-shell-js.gresource`, patched so that it
+    uses the dummy login manager (the one the Shell uses on systems without systemd), and loaded instead of the original
+    through `G_RESOURCE_OVERLAYS=/org/gnome/shell=/root/gnome-overlay`. Also `/run/systemd/seats` is removed if it exists.
 - Log: `/root/gnome.log`, including a diagnostics block (versions, missing libraries, X extensions, `glxinfo`). The end of
   it is copied to the phone's shared folder as `IlhanPC/gnome-log.txt` (internal storage), so it can be opened and sent
   from the file manager. `ilhanpc-gnome status` shows the end of the log too.
