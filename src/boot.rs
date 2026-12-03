@@ -63,6 +63,8 @@ const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible ins
 const MAX_LOG_LINES: usize = 4000;
 /// Ubuntu release the app installs (stored in `.ubuntu-release` next to the system).
 const UBUNTU_RELEASE: &str = "26.04";
+/// Changes whenever the way the image is unpacked changes, so a damaged unpack is replaced (r2: hard links became symlinks).
+const UBUNTU_STAMP: &str = "26.04-r2";
 
 /// True when the user chose Ubuntu (read from the `.distro` file when `Paths` is created).
 pub static UBUNTU: AtomicBool = AtomicBool::new(false);
@@ -412,7 +414,7 @@ fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<b
     let marker = p.data.join(".extracted-ubuntu");
     // Ubuntu 26.04 replaced 24.04: an install made by an older app version (no release file) is deleted and set up again.
     let release_file = p.data.join(".ubuntu-release");
-    let release_ok = fs::read_to_string(&release_file).map(|t| t.trim() == UBUNTU_RELEASE).unwrap_or(false);
+    let release_ok = fs::read_to_string(&release_file).map(|t| t.trim() == UBUNTU_STAMP).unwrap_or(false);
     if marker.exists() && !release_ok {
         sh.phase.store(PH_EXTRACT, Ordering::SeqCst);
         sh.log(format!("Replacing the old Ubuntu with Ubuntu {UBUNTU_RELEASE} (the old system is deleted)..."));
@@ -486,11 +488,51 @@ fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<b
     let n = extract_targz(File::open(&tarball)?, &p.rootfs, sh)?;
     let _ = fs::remove_file(&tarball);
     fs::write(&marker, b"ok")?;
-    let _ = fs::write(&release_file, UBUNTU_RELEASE);
+    let _ = fs::write(&release_file, UBUNTU_STAMP);
     let _ = fs::remove_dir_all(&p.helper);
     let _ = fs::remove_file(&helper_mark);
     sh.log(format!("Ubuntu unpacked ({n} entries)"));
     Ok(true)
+}
+
+/// Unpacks one tar entry. Android does not let an app create hard links in its own storage, so a hard-link entry that fails
+/// becomes a symbolic link to the same file inside the system (Ubuntu 26.04 stores the whole Rust coreutils set as hard links).
+fn unpack_entry<R: Read>(entry: &mut tar::Entry<R>, dest: &Path) -> io::Result<()> {
+    let is_hard = entry.header().entry_type().is_hard_link();
+    let own_path = entry.path().ok().map(|c| c.to_path_buf());
+    let link_target = if is_hard { entry.link_name().ok().flatten().map(|c| c.to_path_buf()) } else { None };
+    match entry.unpack_in(dest) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            // Keep only plain path parts ("./usr/bin/x" -> "usr/bin/x"); anything with ".." or an absolute start is refused.
+            let plain = |q: &Path| -> Option<PathBuf> {
+                let mut out = PathBuf::new();
+                for c in q.components() {
+                    match c {
+                        std::path::Component::Normal(s) => out.push(s),
+                        std::path::Component::CurDir => {}
+                        _ => return None,
+                    }
+                }
+                if out.as_os_str().is_empty() {
+                    None
+                } else {
+                    Some(out)
+                }
+            };
+            if let (Some(own), Some(target)) = (own_path.as_deref().and_then(plain), link_target.as_deref().and_then(plain)) {
+                let dst = dest.join(&own);
+                if let Some(parent) = dst.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::remove_file(&dst);
+                if std::os::unix::fs::symlink(Path::new("/").join(&target), &dst).is_ok() {
+                    return Ok(());
+                }
+            }
+            Err(e)
+        }
+    }
 }
 
 fn extract_targz<R: Read>(r: R, dest: &Path, sh: &Shared) -> io::Result<usize> {
@@ -501,7 +543,7 @@ fn extract_targz<R: Read>(r: R, dest: &Path, sh: &Shared) -> io::Result<usize> {
     let mut n = 0usize;
     for entry in ar.entries()? {
         let mut entry = entry?;
-        if let Err(e) = entry.unpack_in(dest) {
+        if let Err(e) = unpack_entry(&mut entry, dest) {
             sh.log(format!("skip {:?}: {e}", entry.path().ok()));
         }
         n += 1;
@@ -533,7 +575,7 @@ fn extract_rootfs(app: &AndroidApp, dest: &Path, sh: &Shared) -> io::Result<usiz
     let mut n = 0usize;
     for entry in ar.entries()? {
         let mut entry = entry?;
-        if let Err(e) = entry.unpack_in(dest) {
+        if let Err(e) = unpack_entry(&mut entry, dest) {
             sh.log(format!("skip {:?}: {e}", entry.path().ok()));
         }
         n += 1;

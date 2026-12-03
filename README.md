@@ -161,3 +161,9 @@ Files under `/sdcard` (the phone's storage) are not touched; files in the system
 base tools (for example Rust-based `sudo`/coreutils variants); the guest scripts were written for 24.04 and this has not been
 tried on a device yet. Ubuntu keeps the same package names used here (checked on packages.ubuntu.com: xvfb, dbus-x11, xfce4-panel,
 xfdesktop4, xfce4-terminal, openbox, yaru-theme-gtk, x11-xserver-utils).
+
+Ubuntu 26.04 ships the Rust coreutils (`/usr/lib/cargo/bin/coreutils/*`, `perl5.40.1`, ...) as **hard links**, and Android refuses hard links
+in app storage ("failed to unpack"): the first 26.04 start therefore ended with `/usr/bin/env not found`. The unpacker now turns a
+failed hard-link entry into a symbolic link to the same file (`unpack_entry` in `src/boot.rs`), and the release stamp is `26.04-r2`, so a system
+unpacked by the first 26.04 build is deleted and unpacked again. `coreutils-from-gnu` (apt) can switch to GNU tools if a Rust tool misbehaves
+(`apt install coreutils-from-gnu coreutils-from-uutils- --allow-remove-essential`); not needed by the scripts so far.
