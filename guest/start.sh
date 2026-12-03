@@ -207,18 +207,37 @@ WM=$!
 # Restart helper: panel and settings daemon come back by themselves if they ever crash.
 SUPS=
 sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & SUPS="$SUPS $!"; }
-cleanup() { [ -n "$SUPS" ] && kill $SUPS 2>/dev/null; pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
+cleanup() { [ -n "$SUPS" ] && kill $SUPS 2>/dev/null; pkill -f 'ilhanpc-livewall run'; pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
 trap cleanup EXIT
 
 # Wallpaper and desktop icons come from xfdesktop; it restarts by itself if it ever dies.
 # The plain colour only shows for the first second until xfdesktop has painted.
 command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#000000' -cursor_name left_ptr
-sup xfdesktop
+# Background: the live wallpaper (video, Ubuntu only) when mpv + Tk are there and it is switched on, otherwise xfdesktop with the
+# still wallpaper and desktop icons. ilhanpc-livewall toggle switches between them while running; it falls back by itself if mpv cannot draw.
+rm -f /tmp/.livewall_failed
+livewall_wanted() {
+  [ ! -f /etc/alpine-release ] && [ ! -e /root/.livewall_off ] && [ ! -e /tmp/.livewall_failed ] \
+    && [ -f /usr/share/ilhanpc/live-wallpaper.mp4 ] && command -v mpv >/dev/null 2>&1 && python3 -c 'import tkinter' >/dev/null 2>&1
+}
+bgloop() {
+  while :; do
+    if livewall_wanted; then
+      python3 /usr/local/bin/ilhanpc-livewall run >/dev/null 2>&1
+      [ "$?" = 3 ] && touch /tmp/.livewall_failed
+    else
+      xfdesktop >/dev/null 2>&1
+    fi
+    sleep 2
+  done
+}
+bgloop &
+SUPS="$SUPS $!"
 sleep 1
 sup xfsettingsd --no-daemon
 sup xfce4-panel --disable-wm-check
-# First start only: the IlhanPC wallpaper. Afterwards the choice is the user's (Desktop Settings), this never runs again.
-if [ ! -e /root/.wallpaper_done ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
+# Once: the still wallpaper (a frame of the live wallpaper). Afterwards the choice is the user's (Desktop Settings), this never runs again.
+if [ ! -e /root/.wallpaper_done2 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
   (
     WP=/usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png
     n=0
@@ -236,7 +255,7 @@ if [ ! -e /root/.wallpaper_done ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc
       xfconf-query -c xfce4-desktop -p "$k" -n -t string -s "$WP" 2>/dev/null
       xfconf-query -c xfce4-desktop -p "$base/image-style" -n -t int -s 5 2>/dev/null
     done
-    touch /root/.wallpaper_done
+    touch /root/.wallpaper_done2
   ) &
 fi
 # Slim panel (applies live).
@@ -354,6 +373,16 @@ DSK
 fi
 
 if [ ! -f /etc/alpine-release ]; then
+cat > /usr/local/share/applications/ilhanpc-livewall.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Live wallpaper on/off
+Comment=Black hole video as the desktop background. Uses CPU: switch it off if apps feel slow
+Exec=xfce4-terminal --title Wallpaper -e "python3 /usr/local/bin/ilhanpc-livewall toggle"
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;
+DSK
 cat > /usr/local/share/applications/ilhanpc-security.desktop <<'DSK'
 [Desktop Entry]
 Type=Application

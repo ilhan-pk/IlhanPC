@@ -70,8 +70,8 @@ with apt. The helper is deleted again once Ubuntu is installed. The system is st
 
 ## Wallpaper
 
-The first start sets the IlhanPC logo wallpaper (`guest/wallpaper.png`, stored in the guest as
-`/usr/share/backgrounds/ilhanpc/`). After that the choice belongs to the user: right-click the desktop >
+The still wallpaper (`guest/wallpaper.png`, a frame of the live wallpaper, stored in the guest as
+`/usr/share/backgrounds/ilhanpc/`) is applied once (marker `/root/.wallpaper_done2`). After that the choice belongs to the user: right-click the desktop >
 Desktop Settings. To get the default back, delete `/root/.wallpaper_done` inside the system and restart the app.
 
 ## Ubuntu look
@@ -135,3 +135,14 @@ proot has not been confirmed on a device yet.
   gobuster, ffuf, masscan, sslscan, whatweb, binwalk, exiftool, steghide, foremost and more (one by one, with a fallback if a package is missing;
   Wireshark optional). Use it only on systems you own or have written permission to test. There is no root on the phone, so raw sockets and Wi-Fi
   monitor mode do not work: nmap runs as a TCP connect scan, aircrack-style Wi-Fi capture and most packet sniffing are not possible.
+
+## Live wallpaper
+
+On Ubuntu the desktop background is a looping video (black hole, `guest/live-wallpaper.mp4`, 1280x720, 15 fps, 30 s, no sound, 1.4 MB).
+`ilhanpc-livewall run` opens a desktop-type Tk window below all windows and plays the video in it with `mpv --vo=x11` (software
+decoding at the lowest priority). While it is on, xfdesktop is not running, so there are no desktop icons and no desktop right-click
+menu. Applications > "Live wallpaper on/off" (`ilhanpc-livewall toggle`) switches it at once, back to xfdesktop with the still
+picture. If mpv cannot draw three times in a row, the still wallpaper is used until the next app start (`/tmp/livewall-mpv.log`
+has mpv's messages). The screen changes about 15 times per second, so the app's idle power saving does not apply and the CPU
+works all the time: expect fewer free CPU cycles for apps. This has not been tested on a device (mpv drawing into the Tk window
+under proot/Xvfb is the part that may need a fix); it needs `mpv` and `python3-tk`, which the Ubuntu setup already installs.

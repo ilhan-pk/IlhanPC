@@ -37,6 +37,8 @@ const ELECTRON_SH: &str = include_str!("../guest/electron-run.sh");
 const OPENCODE_SH: &str = include_str!("../guest/opencode-setup.sh");
 /// Default desktop wallpaper (applied once on the first start, see session.sh in start.sh).
 const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
+const LIVE_MP4: &[u8] = include_bytes!("../guest/live-wallpaper.mp4");
+const LIVEWALL_PY: &str = include_str!("../guest/livewall.py");
 const CURSOR_TGZ: &[u8] = include_bytes!("../guest/cursor-VioletVOutline.tar.gz");
 const SECURITY_SH: &str = include_str!("../guest/security-setup.sh");
 const THEME_SH: &str = include_str!("../guest/theme-setup.sh");
@@ -56,6 +58,7 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
     ("ilhanpc-opencode", OPENCODE_SH),
     ("ilhanpc-security", SECURITY_SH),
     ("ilhanpc-theme", THEME_SH),
+    ("ilhanpc-livewall", LIVEWALL_PY),
     ("pip", PIP_SH),
     ("pip3", PIP_SH),
 ];
@@ -286,6 +289,11 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
         let cur_dir = p.rootfs.join("usr/share/ilhanpc");
         let _ = fs::create_dir_all(&cur_dir);
         let _ = fs::write(cur_dir.join("cursor-VioletVOutline.tar.gz"), CURSOR_TGZ);
+        // Live wallpaper video (only rewritten when the size differs).
+        let live = cur_dir.join("live-wallpaper.mp4");
+        if fs::metadata(&live).map(|m| m.len() != LIVE_MP4.len() as u64).unwrap_or(true) {
+            let _ = fs::write(&live, LIVE_MP4);
+        }
         // "sudoedit" is the same wrapper under another name.
         let _ = fs::remove_file(p.rootfs.join("usr/local/bin/sudoedit"));
         let _ = std::os::unix::fs::symlink("sudo", p.rootfs.join("usr/local/bin/sudoedit"));
