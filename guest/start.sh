@@ -48,6 +48,14 @@ export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=0
 export SDL_HINT_RENDER_VSYNC=0
 export GTK_CSD=0
 export G_SLICE=always-malloc
+# No GPU: make GTK4 and Qt Quick apps draw on the CPU directly instead of going through a slow software OpenGL path.
+export GSK_RENDERER=cairo
+export QT_QUICK_BACKEND=software
+# Fewer wasted start-up steps (every system call is slow under proot): no desktop-portal lookups, no DRI3/GLX probing.
+export GTK_USE_PORTAL=0
+export LIBGL_DRI3_DISABLE=1
+export QT_QPA_PLATFORM=xcb
+export QT_XCB_GL_INTEGRATION=none
 export MALLOC_ARENA_MAX=2
 mkdir -p "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$XDG_RUNTIME_DIR"
@@ -56,6 +64,42 @@ rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /tmp/Xvfb_screen0
 # -fbdir: the screen is an mmap'd XWD file the Android side reads directly.
 Xvfb :0 -screen 0 "${W}x${H}x24" -fbdir /tmp -nolisten tcp -ac +extension XTEST -dpi 96 -noreset &
 XVFB=$!
+
+# Speed: keep the display server and the window manager (the path of every mouse move and every redraw) on the phone's fast CPU
+# cores. Works only where the system lets us read the core speeds and set the affinity; otherwise nothing changes.
+# To switch it off: create the file /root/.no_pin
+BIGCPUS=
+if [ ! -e /root/.no_pin ] && command -v taskset >/dev/null 2>&1; then
+  MINF=999999999
+  MAXF=0
+  for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
+    [ -r "$f" ] || continue
+    v=$(cat "$f" 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) continue ;; esac
+    [ "$v" -lt "$MINF" ] && MINF=$v
+    [ "$v" -gt "$MAXF" ] && MAXF=$v
+  done
+  if [ "$MAXF" -gt "$MINF" ]; then
+    for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
+      [ -r "$f" ] || continue
+      v=$(cat "$f" 2>/dev/null)
+      case "$v" in ''|*[!0-9]*) continue ;; esac
+      c=${f#/sys/devices/system/cpu/cpu}
+      c=${c%%/*}
+      [ "$v" -gt "$MINF" ] && BIGCPUS="${BIGCPUS:+$BIGCPUS,}$c"
+    done
+    # fewer than two fast cores: pinning would hurt more than it helps
+    case "$BIGCPUS" in *,*) ;; *) BIGCPUS= ;; esac
+  fi
+  if [ -n "$BIGCPUS" ]; then
+    taskset -pc "$BIGCPUS" "$XVFB" >/dev/null 2>&1 && echo "pinned Xvfb to cpus $BIGCPUS" >> /tmp/pin.log
+  fi
+fi
+export BIGCPUS
+
+# Every interactive shell on Ubuntu runs "groups" for a sudo hint (one more process under proot, and it prints a warning for each
+# Android group id). These two files switch that off.
+touch /root/.hushlogin /root/.sudo_as_admin_successful
 
 i=0
 while [ ! -S /tmp/.X11-unix/X0 ] && [ $i -lt 100 ]; do
@@ -198,6 +242,7 @@ if command -v openbox >/dev/null 2>&1; then
   # The FPS bar shows this word: the running window manager.
   echo openbox > /tmp/wm
   openbox &
+  [ -n "$BIGCPUS" ] && taskset -pc "$BIGCPUS" $! >/dev/null 2>&1
 else
   echo xfwm4 > /tmp/wm
   xfwm4 --compositor=off &
@@ -207,37 +252,24 @@ WM=$!
 # Restart helper: panel and settings daemon come back by themselves if they ever crash.
 SUPS=
 sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & SUPS="$SUPS $!"; }
-cleanup() { [ -n "$SUPS" ] && kill $SUPS 2>/dev/null; pkill -f 'ilhanpc-livewall run'; pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
+cleanup() { [ -n "$SUPS" ] && kill $SUPS 2>/dev/null; pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
 trap cleanup EXIT
 
 # Wallpaper and desktop icons come from xfdesktop; it restarts by itself if it ever dies.
 # The plain colour only shows for the first second until xfdesktop has painted.
+# No screen blanking timers, no key-repeat surprises.
+command -v xset >/dev/null 2>&1 && xset s off s noblank -dpms 2>/dev/null
 command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#000000' -cursor_name left_ptr
-# Background: the live wallpaper (video, Ubuntu only) when mpv + Tk are there and it is switched on, otherwise xfdesktop with the
-# still wallpaper and desktop icons. ilhanpc-livewall toggle switches between them while running; it falls back by itself if mpv cannot draw.
-rm -f /tmp/.livewall_failed
-livewall_wanted() {
-  [ ! -f /etc/alpine-release ] && [ ! -e /root/.livewall_off ] && [ ! -e /tmp/.livewall_failed ] \
-    && [ -f /usr/share/ilhanpc/live-wallpaper.mp4 ] && command -v mpv >/dev/null 2>&1 && python3 -c 'import tkinter' >/dev/null 2>&1
-}
-bgloop() {
-  while :; do
-    if livewall_wanted; then
-      python3 /usr/local/bin/ilhanpc-livewall run >/dev/null 2>&1
-      [ "$?" = 3 ] && touch /tmp/.livewall_failed
-    else
-      xfdesktop >/dev/null 2>&1
-    fi
-    sleep 2
-  done
-}
-bgloop &
-SUPS="$SUPS $!"
+sup xfdesktop
 sleep 1
+# Live wallpaper was removed again: clean up what an earlier version left behind.
+rm -f /root/.livewall_off /root/.livewall_always /tmp/.livewall_failed /tmp/.active /tmp/livewall-mpv.log /usr/local/bin/ilhanpc-livewall \
+  /usr/local/share/applications/ilhanpc-livewall.desktop
+rm -rf /usr/share/ilhanpc/live-wallpaper.mp4
 sup xfsettingsd --no-daemon
 sup xfce4-panel --disable-wm-check
-# Once: the still wallpaper (a frame of the live wallpaper). Afterwards the choice is the user's (Desktop Settings), this never runs again.
-if [ ! -e /root/.wallpaper_done2 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
+# Once: the IlhanPC wallpaper. Afterwards the choice is the user's (Desktop Settings). Afterwards the choice is the user's (Desktop Settings), this never runs again.
+if [ ! -e /root/.wallpaper_done3 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
   (
     WP=/usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png
     n=0
@@ -255,7 +287,7 @@ if [ ! -e /root/.wallpaper_done2 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanp
       xfconf-query -c xfce4-desktop -p "$k" -n -t string -s "$WP" 2>/dev/null
       xfconf-query -c xfce4-desktop -p "$base/image-style" -n -t int -s 5 2>/dev/null
     done
-    touch /root/.wallpaper_done2
+    touch /root/.wallpaper_done3
   ) &
 fi
 # Slim panel (applies live).
@@ -373,16 +405,6 @@ DSK
 fi
 
 if [ ! -f /etc/alpine-release ]; then
-cat > /usr/local/share/applications/ilhanpc-livewall.desktop <<'DSK'
-[Desktop Entry]
-Type=Application
-Name=Live wallpaper on/off
-Comment=Black hole video as the desktop background. Uses CPU: switch it off if apps feel slow
-Exec=xfce4-terminal --title Wallpaper -e "python3 /usr/local/bin/ilhanpc-livewall toggle"
-Icon=preferences-desktop-wallpaper
-Terminal=false
-Categories=Settings;
-DSK
 cat > /usr/local/share/applications/ilhanpc-security.desktop <<'DSK'
 [Desktop Entry]
 Type=Application
@@ -442,6 +464,9 @@ if [ -z "$ILHANPC_BANNER" ] && [ -t 1 ]; then
   printf '\e[0;32m  cyber = toolkit menu   scan <host> = port scan   myip   ports\e[0m\n\n'
 fi
 CY
+if [ -f /root/.config/xfce4/terminal/terminalrc ] && ! grep -q '^MiscCursorBlinks=' /root/.config/xfce4/terminal/terminalrc; then
+  sed -i '0,/^\[Configuration\]/s//[Configuration]\nMiscCursorBlinks=FALSE/' /root/.config/xfce4/terminal/terminalrc
+fi
 if ! grep -q 'ilhanpc-cyber.sh' /root/.bashrc 2>/dev/null; then
   printf '\n[ -f /etc/ilhanpc-cyber.sh ] && . /etc/ilhanpc-cyber.sh\n' >> /root/.bashrc
 fi

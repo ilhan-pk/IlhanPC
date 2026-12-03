@@ -35,6 +35,11 @@ public class MainActivity extends NativeActivity {
         }
         askBatteryExemption();
         preferHighRefreshRate();
+        // Sustained performance mode (where the phone supports it): steady CPU speed instead of short bursts followed by throttling.
+        try {
+            getWindow().setSustainedPerformanceMode(true);
+        } catch (Exception ignored) {
+        }
     }
 
     /** Performance mode: ask for the display mode with the highest refresh rate (same resolution). */
