@@ -1,12 +1,12 @@
 #!/bin/sh
-# Runs inside the small Alpine helper system (via proot). Downloads the official Ubuntu 24.04 LTS base image
+# Runs inside the small Alpine helper system (via proot). Downloads the official Ubuntu 26.04 LTS base image
 # for this CPU, checks its SHA-256 against the checksum list from the same https server, and leaves it in
 # /mnt/data/ubuntu-base.tar.gz. The app unpacks it afterwards.
 # Arg 1: Ubuntu architecture name (arm64, armhf or amd64). Progress (0-100) goes to /root/.progress.
 set -e
 ARCH="$1"
 OUT=/mnt/data/ubuntu-base.tar.gz
-BASE=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release
+BASE=https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release
 p() { echo "$1" > /root/.progress; }
 
 retry() {
@@ -32,7 +32,7 @@ retry apk update
 retry apk add --no-cache --no-progress ca-certificates curl
 p 8
 
-echo "Looking up the newest Ubuntu 24.04 base image for $ARCH..."
+echo "Looking up the newest Ubuntu 26.04 base image for $ARCH..."
 retry curl -fsSL --max-time 60 "$BASE/SHA256SUMS" -o /tmp/SHA256SUMS
 FILE=$(grep -E "ubuntu-base-[0-9.]+-base-$ARCH\.tar\.gz\$" /tmp/SHA256SUMS | awk '{print $2}' | tr -d '*' | sort -V | tail -n1)
 if [ -z "$FILE" ]; then

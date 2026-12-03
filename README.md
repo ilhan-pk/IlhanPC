@@ -1,6 +1,6 @@
 # IlhanPC
 
-Android app (landscape) that runs **Ubuntu 24.04** (arm64, x86_64) with the **Xfce** desktop (Openbox, Yaru look) inside it;
+Android app (landscape) that runs **Ubuntu 26.04 LTS** (arm64, x86_64) with the **Xfce** desktop (Openbox, Yaru look) inside it;
 32-bit x86 phones and old installs run **Alpine Linux 3.24** with Xfce.
 App code is pure Rust on the NDK (`android-activity` NativeActivity). No Java/Kotlin, no VNC.
 
@@ -45,13 +45,13 @@ Local: `./scripts/fetch_rootfs.sh && ./scripts/fetch_proot.sh && cargo ndk -t ar
 
 ## Ubuntu by default
 
-A fresh install sets up **Ubuntu 24.04 LTS**: a small Alpine helper (the only thing bundled in the APK) downloads the
+A fresh install sets up **Ubuntu 26.04 LTS** (Resolute Raccoon): a small Alpine helper (the only thing bundled in the APK) downloads the
 official `ubuntu-base` image from `cdimage.ubuntu.com` over https and checks its SHA-256 against the list on the same
 server, the app unpacks it, then `guest/ubuntu-setup.sh` installs Xvfb, the Xfce panel/desktop, Openbox and everyday tools
 with apt. The helper is deleted again once Ubuntu is installed. The system is stored in `.distro` in the app data.
 
 - Existing Alpine installs keep running as Alpine (nothing is deleted or migrated).
-- 32-bit x86 phones get Alpine Linux, because Ubuntu 24.04 has no image for them.
+- 32-bit x86 phones get Alpine Linux, because Ubuntu 26.04 has no image for them.
 - No web browser is installed on Ubuntu automatically (Chromium/Firefox are snaps there), see below.
 - Optional: Applications > "Ubuntu look" installs the Yaru theme, icons and Ubuntu wallpaper.
 
@@ -152,3 +152,12 @@ proot has not been confirmed on a device yet.
   proot, so the CPU renderer (llvmpipe) stays. What was added instead: fewer start-up probes (`GTK_USE_PORTAL=0`, `LIBGL_DRI3_DISABLE=1`,
   `QT_XCB_GL_INTEGRATION=none`), no screen-blanking timers (`xset s off -dpms`), no blinking terminal cursor (every blink repaints and
   wakes the X server), Android "game" app category and sustained-performance mode (steadier CPU clocks, where the phone supports it).
+
+## Ubuntu 26.04 (replaces 24.04)
+
+The app installs **Ubuntu 26.04 LTS** (`ubuntu-base-26.04.1` from cdimage.ubuntu.com, SHA-256 checked). An install made by an older app
+version (24.04) is **deleted and set up again** on the first start of the new version (the release is stored in `.ubuntu-release` in the app data).
+Files under `/sdcard` (the phone's storage) are not touched; files in the system's own `/root` are lost. 26.04 uses newer
+base tools (for example Rust-based `sudo`/coreutils variants); the guest scripts were written for 24.04 and this has not been
+tried on a device yet. Ubuntu keeps the same package names used here (checked on packages.ubuntu.com: xvfb, dbus-x11, xfce4-panel,
+xfdesktop4, xfce4-terminal, openbox, yaru-theme-gtk, x11-xserver-utils).

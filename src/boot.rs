@@ -61,6 +61,8 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
 ];
 const SHARED_README: &str = "IlhanPC shared folder\n\nThis folder is visible inside Linux as /sdcard/IlhanPC.\nPut files here to use them in the desktop. Optional setup scripts:\n\n  setup-wine.sh   Windows (.exe) support through Wine.\n\nScreen sharpness: create resolution.txt here containing the word full (or a height like 720), then restart the app. Default is 576. Higher = sharper but slower.\n\nRun one in the Alpine terminal:  sh /sdcard/IlhanPC/setup-wine.sh\n(or Applications > System > Install Windows app support).\n";
 const MAX_LOG_LINES: usize = 4000;
+/// Ubuntu release the app installs (stored in `.ubuntu-release` next to the system).
+const UBUNTU_RELEASE: &str = "26.04";
 
 /// True when the user chose Ubuntu (read from the `.distro` file when `Paths` is created).
 pub static UBUNTU: AtomicBool = AtomicBool::new(false);
@@ -68,7 +70,7 @@ pub static UBUNTU: AtomicBool = AtomicBool::new(false);
 /// Name of the chosen system for the status screen.
 pub fn distro_title() -> String {
     if UBUNTU.load(Ordering::SeqCst) {
-        "Ubuntu 24.04 LTS".to_string()
+        "Ubuntu 26.04 LTS".to_string()
     } else {
         "Alpine Linux 3.24".to_string()
     }
@@ -408,6 +410,15 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
 /// certificates), then the app unpacks it. Ok(false) means the app was closed meanwhile.
 fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<bool> {
     let marker = p.data.join(".extracted-ubuntu");
+    // Ubuntu 26.04 replaced 24.04: an install made by an older app version (no release file) is deleted and set up again.
+    let release_file = p.data.join(".ubuntu-release");
+    let release_ok = fs::read_to_string(&release_file).map(|t| t.trim() == UBUNTU_RELEASE).unwrap_or(false);
+    if marker.exists() && !release_ok {
+        sh.phase.store(PH_EXTRACT, Ordering::SeqCst);
+        sh.log(format!("Replacing the old Ubuntu with Ubuntu {UBUNTU_RELEASE} (the old system is deleted)..."));
+        let _ = fs::remove_dir_all(&p.rootfs);
+        let _ = fs::remove_file(&marker);
+    }
     if marker.exists() {
         // The small Alpine helper was only needed for the download: free its space.
         if p.helper.exists() {
@@ -426,7 +437,7 @@ fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<b
     } else {
         return Err(io::Error::new(
             io::ErrorKind::Other,
-            "Ubuntu 24.04 has no image for 32-bit x86. Clear the app data and choose Alpine Linux instead.",
+            "Ubuntu 26.04 has no image for 32-bit x86. Clear the app data and choose Alpine Linux instead.",
         ));
     };
 
@@ -446,7 +457,7 @@ fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<b
 
     sh.phase.store(PH_INSTALL, Ordering::SeqCst);
     sh.progress.store(0, Ordering::SeqCst);
-    sh.log("Downloading the official Ubuntu 24.04 LTS base image (first run, needs internet)...");
+    sh.log("Downloading the official Ubuntu 26.04 LTS base image (first run, needs internet)...");
     let binds = [(p.data.display().to_string(), "/mnt/data".to_string())];
     let progress_file = p.helper.join("root/.progress");
     let mut child = proot_in(p, sh, &p.helper, &binds, &["/bin/sh", "/root/ub-fetch.sh", deb_arch])?;
@@ -475,6 +486,7 @@ fn prepare_ubuntu(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<b
     let n = extract_targz(File::open(&tarball)?, &p.rootfs, sh)?;
     let _ = fs::remove_file(&tarball);
     fs::write(&marker, b"ok")?;
+    let _ = fs::write(&release_file, UBUNTU_RELEASE);
     let _ = fs::remove_dir_all(&p.helper);
     let _ = fs::remove_file(&helper_mark);
     sh.log(format!("Ubuntu unpacked ({n} entries)"));

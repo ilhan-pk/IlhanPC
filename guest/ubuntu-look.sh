@@ -15,7 +15,8 @@ inst() {
 inst yaru-theme-gtk
 inst yaru-theme-icon
 inst ubuntu-wallpapers-focal
-inst ubuntu-wallpapers-noble
+CODENAME=$(. /etc/os-release 2>/dev/null; echo "$VERSION_CODENAME")
+[ -n "$CODENAME" ] && inst "ubuntu-wallpapers-$CODENAME"
 
 # Theme + icons: applied now and again on every start (the app reads these two files).
 if [ -d /usr/share/themes/Yaru ]; then
@@ -35,7 +36,7 @@ fi
 
 # Wallpaper: the purple Focal Fossa cat if present, else any Ubuntu wallpaper.
 WALL=$(find /usr/share/backgrounds -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | grep -i focal | head -n1)
-[ -n "$WALL" ] || WALL=$(find /usr/share/backgrounds -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | grep -i -E 'noble|ubuntu' | head -n1)
+[ -n "$WALL" ] || WALL=$(find /usr/share/backgrounds -type f \( -name '*.jpg' -o -name '*.png' \) 2>/dev/null | grep -i -E "${CODENAME:-noble}|ubuntu" | head -n1)
 if [ -n "$WALL" ]; then
   for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep last-image); do
     xfconf-query -c xfce4-desktop -p "$k" -s "$WALL"
