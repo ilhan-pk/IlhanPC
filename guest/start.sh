@@ -90,6 +90,24 @@ cat > "$CONF/xfwm4.xml" <<'XML'
   </property>
 </channel>
 XML
+# Mouse cursor: VioletVOutline (shipped inside the app, unpacked here once per app version). Ubuntu and Alpine alike.
+CURTGZ=/usr/share/ilhanpc/cursor-VioletVOutline.tar.gz
+if [ -f "$CURTGZ" ]; then
+  CURVER=$(wc -c < "$CURTGZ" | tr -d ' ')
+  if [ "$(cat /usr/share/icons/VioletVOutline/.ilhanpc-ver 2>/dev/null)" != "$CURVER" ]; then
+    mkdir -p /usr/share/icons
+    rm -rf /usr/share/icons/VioletVOutline
+    tar -xzf "$CURTGZ" -C /usr/share/icons 2>/dev/null && echo "$CURVER" > /usr/share/icons/VioletVOutline/.ilhanpc-ver
+  fi
+fi
+if [ -d /usr/share/icons/VioletVOutline/cursors ]; then
+  mkdir -p /usr/share/icons/default
+  printf '[Icon Theme]\nInherits=VioletVOutline\n' > /usr/share/icons/default/index.theme
+  export XCURSOR_THEME=VioletVOutline
+  export XCURSOR_SIZE=32
+  HAVE_CURSOR=1
+fi
+
 cat > "$CONF/xsettings.xml" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
@@ -109,6 +127,9 @@ cat > "$CONF/xsettings.xml" <<'XML'
   </property>
 </channel>
 XML
+if [ "$HAVE_CURSOR" = 1 ]; then
+  sed -i 's|<property name="CursorThemeSize" type="int" value="24"/>|<property name="CursorThemeName" type="string" value="VioletVOutline"/>\n    <property name="CursorThemeSize" type="int" value="32"/>|' "$CONF/xsettings.xml"
+fi
 # Ubuntu: the Yaru theme, Yaru icons and the Ubuntu font are the default once they are installed (Alpine keeps Adwaita).
 if [ ! -f /etc/alpine-release ]; then
   [ -d /usr/share/themes/Yaru ] && sed -i 's|\(name="ThemeName" type="string" value=\)"[^"]*"|\1"Yaru"|' "$CONF/xsettings.xml"
@@ -333,6 +354,69 @@ DSK
 fi
 
 if [ ! -f /etc/alpine-release ]; then
+cat > /usr/local/share/applications/ilhanpc-security.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Cyber toolkit (nmap, sqlmap, hydra, ...)
+Comment=Install and start security tools. Only for systems you own or may test (needs internet)
+Exec=xfce4-terminal --title Cyber -e "sh /usr/local/bin/ilhanpc-security"
+Icon=security-high
+Terminal=false
+Categories=System;Security;
+DSK
+cat > /usr/local/share/applications/ilhanpc-theme.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=Miserable theme (dark purple look)
+Comment=Installs the Lavanda dark GTK theme, fonts and wallpapers from Miserable_Xfce (needs internet)
+Exec=xfce4-terminal --title Theme -e "sh /usr/local/bin/ilhanpc-theme"
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Settings;
+DSK
+
+# "Cyber" look for the terminal: green on black, set once (afterwards the user's own terminal settings are kept).
+if [ ! -e /root/.cyber_term_done ]; then
+  mkdir -p /root/.config/xfce4/terminal
+  if [ ! -e /root/.config/xfce4/terminal/terminalrc ]; then
+    cat > /root/.config/xfce4/terminal/terminalrc <<'RC'
+[Configuration]
+FontName=Monospace 11
+MiscAlwaysShowTabs=FALSE
+MiscMenubarDefault=FALSE
+ScrollingBar=TERMINAL_SCROLLBAR_NONE
+ColorForeground=#00ff41
+ColorBackground=#050a05
+ColorCursor=#00ff41
+ColorBoldUseDefault=FALSE
+ColorPalette=#000000;#ff3b3b;#00ff41;#ffd400;#3b82ff;#c040ff;#00e5ff;#cfcfcf;#555555;#ff6e6e;#5dff7a;#fff06e;#6ea8ff;#d98aff;#6efaff;#ffffff
+RC
+  fi
+  touch /root/.cyber_term_done
+fi
+# Shell look: green prompt, a short banner, handy aliases. The file is rewritten on every start, bash loads it from .bashrc.
+cat > /etc/ilhanpc-cyber.sh <<'CY'
+# IlhanPC cyber look (interactive shells only)
+case $- in *i*) ;; *) return 0 2>/dev/null || exit 0 ;; esac
+[ -n "$BASH_VERSION" ] || return 0 2>/dev/null
+PS1='\[\e[1;32m\]┌──(\[\e[1;31m\]root㉿ilhanpc\[\e[1;32m\])-[\[\e[0;36m\]\w\[\e[1;32m\]]\n└─\[\e[1;31m\]#\[\e[0m\] '
+alias ll='ls -lah --color=auto'
+alias ls='ls --color=auto'
+alias grep='grep --color=auto'
+alias myip='ip -brief addr'
+alias ports='ss -tulpn 2>/dev/null || netstat -tulpn'
+alias cyber='ilhanpc-security'
+alias scan='ilhanpc-security scan'
+if [ -z "$ILHANPC_BANNER" ] && [ -t 1 ]; then
+  export ILHANPC_BANNER=1
+  printf '\e[1;32m  IlhanPC // cyber terminal\e[0m\n'
+  printf '\e[0;32m  cyber = toolkit menu   scan <host> = port scan   myip   ports\e[0m\n\n'
+fi
+CY
+if ! grep -q 'ilhanpc-cyber.sh' /root/.bashrc 2>/dev/null; then
+  printf '\n[ -f /etc/ilhanpc-cyber.sh ] && . /etc/ilhanpc-cyber.sh\n' >> /root/.bashrc
+fi
+
 cat > /usr/local/share/applications/ilhanpc-opencode.desktop <<'DSK'
 [Desktop Entry]
 Type=Application

@@ -37,6 +37,9 @@ const ELECTRON_SH: &str = include_str!("../guest/electron-run.sh");
 const OPENCODE_SH: &str = include_str!("../guest/opencode-setup.sh");
 /// Default desktop wallpaper (applied once on the first start, see session.sh in start.sh).
 const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
+const CURSOR_TGZ: &[u8] = include_bytes!("../guest/cursor-VioletVOutline.tar.gz");
+const SECURITY_SH: &str = include_str!("../guest/security-setup.sh");
+const THEME_SH: &str = include_str!("../guest/theme-setup.sh");
 
 /// Small helper programs written into the guest's /usr/local/bin on every start (executable).
 const GUEST_TOOLS: &[(&str, &str)] = &[
@@ -51,6 +54,8 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
     ("ilhanpc-devtools", DEVTOOLS_SH),
     ("ilhanpc-electron", ELECTRON_SH),
     ("ilhanpc-opencode", OPENCODE_SH),
+    ("ilhanpc-security", SECURITY_SH),
+    ("ilhanpc-theme", THEME_SH),
     ("pip", PIP_SH),
     ("pip3", PIP_SH),
 ];
@@ -277,6 +282,10 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
         let wp_dir = p.rootfs.join("usr/share/backgrounds/ilhanpc");
         let _ = fs::create_dir_all(&wp_dir);
         let _ = fs::write(wp_dir.join("ilhanpc-wallpaper.png"), WALLPAPER_PNG);
+        // Mouse cursor theme (VioletVOutline); start.sh unpacks it.
+        let cur_dir = p.rootfs.join("usr/share/ilhanpc");
+        let _ = fs::create_dir_all(&cur_dir);
+        let _ = fs::write(cur_dir.join("cursor-VioletVOutline.tar.gz"), CURSOR_TGZ);
         // "sudoedit" is the same wrapper under another name.
         let _ = fs::remove_file(p.rootfs.join("usr/local/bin/sudoedit"));
         let _ = std::os::unix::fs::symlink("sudo", p.rootfs.join("usr/local/bin/sudoedit"));

@@ -117,3 +117,21 @@ is tried (needs Node.js: Applications > "Install developer tools"). OpenCode has
 `/connect` and choose a provider (API key or account); `ilhanpc-opencode auth login` does the same from the shell, and any
 other arguments are passed on to `opencode`. Only 64-bit CPUs are supported; whether the Linux arm64 build runs inside
 proot has not been confirmed on a device yet.
+
+## Cursor, theme and cyber look
+
+- **Mouse cursor:** the VioletVOutline cursor theme (MIT, trimmed to sizes 24-64) is inside the app (`guest/cursor-VioletVOutline.tar.gz`)
+  and is unpacked on every start when the app version changed. It is set through `XCURSOR_THEME`, `/usr/share/icons/default` and
+  the Xfce settings (size 32).
+- **Miserable theme (opt-in):** Applications > "Miserable theme" (`ilhanpc-theme`, Ubuntu only, needs internet) builds the Lavanda GTK theme
+  (dark, compact) from vinceliuice/Lavanda-gtk-theme and copies the fonts, wallpapers (under 3 MB each), `gtk.css` and terminal colours from
+  https://github.com/mehedirm6244/Miserable_Xfce (branch Serenade). `ilhanpc-theme undo` goes back. The eww widgets, picom animations, skippy-xd, rofi
+  and Kvantum of that setup are not used on purpose: they need an animated compositor and GPU drawing, which is slow without a GPU.
+  The Miserable_Xfce repository itself does not contain the GTK/window themes, so the script builds Lavanda; whether the exact "Tokyo" variant
+  exists depends on the upstream repository and has not been tested on a device.
+- **Cyber look:** the terminal is green on black (set once; your own terminal settings are kept afterwards) and bash gets a two-line
+  prompt, a short banner and the aliases `cyber`, `scan <host>`, `myip`, `ports` (`/etc/ilhanpc-cyber.sh`).
+- **Cyber toolkit:** Applications > "Cyber toolkit" (`ilhanpc-security`) installs nmap, netcat, socat, whois, dig, nikto, sqlmap, hydra, john,
+  gobuster, ffuf, masscan, sslscan, whatweb, binwalk, exiftool, steghide, foremost and more (one by one, with a fallback if a package is missing;
+  Wireshark optional). Use it only on systems you own or have written permission to test. There is no root on the phone, so raw sockets and Wi-Fi
+  monitor mode do not work: nmap runs as a TCP connect scan, aircrack-style Wi-Fi capture and most packet sniffing are not possible.
