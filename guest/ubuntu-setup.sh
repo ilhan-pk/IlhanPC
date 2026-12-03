@@ -82,22 +82,25 @@ for pkg in openbox procps fonts-noto-color-emoji xfce4-taskmanager ristretto xar
 done
 p 90
 
-# GNOME is the default desktop. Xfce (above) stays installed as the fallback if GNOME ever fails to start.
-# Skipped when the user chose Xfce (ilhanpc-gnome default off) or when there is not enough space.
-if [ ! -e /root/.gnome_off ]; then
-  free=$(df -Pm /usr 2>/dev/null | awk 'NR==2 {print $4}')
-  if [ -n "$free" ] && [ "$free" -lt 2500 ] 2>/dev/null; then
-    echo "Not enough free space for GNOME ($free MB free, about 2500 MB needed): staying on Xfce."
-  else
+# GNOME was tried and removed (too slow without a GPU). Take it off an existing install, once. Needs no internet.
+# Only GNOME's own packages are purged; the Xfce desktop, Yaru themes and everything the user installed stay.
+if [ ! -e /root/.gnome_removed ]; then
+  if installed gnome-shell || installed gnome-session-bin; then
     p 92
-    # xprop/xdpyinfo/glxinfo: used to tell whether GNOME Shell came up and to explain why not (see gnome-log.txt).
-    group 0 x11-utils
-    group 0 mesa-utils
-    group 0 gnome-shell gnome-session-bin gnome-session-common dconf-gsettings-backend dconf-service gsettings-desktop-schemas libgl1-mesa-dri
-    p 97
-    for pkg in gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell gnome-terminal gnome-text-editor; do
-      group 0 "$pkg"
+    echo "Removing GNOME (frees about 2 GB)..."
+    GN=""
+    for pkg in gnome-shell gnome-session-bin gnome-session-common gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell gnome-terminal gnome-text-editor; do
+      installed "$pkg" && GN="$GN $pkg"
     done
+    # shellcheck disable=SC2086
+    if apt-get purge -y $GN && apt-get autoremove --purge -y; then
+      touch /root/.gnome_removed
+    else
+      echo "WARNING: could not remove GNOME completely, will try again at the next start."
+    fi
+    CHANGED=1
+  else
+    touch /root/.gnome_removed
   fi
 fi
 

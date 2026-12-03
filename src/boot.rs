@@ -34,7 +34,6 @@ const GAMES_SH: &str = include_str!("../guest/games-setup.sh");
 const PIP_SH: &str = include_str!("../guest/pip-wrap.sh");
 const DEVTOOLS_SH: &str = include_str!("../guest/devtools-setup.sh");
 const ELECTRON_SH: &str = include_str!("../guest/electron-run.sh");
-const GNOME_SH: &str = include_str!("../guest/gnome-experiment.sh");
 const OPENCODE_SH: &str = include_str!("../guest/opencode-setup.sh");
 /// Default desktop wallpaper (applied once on the first start, see session.sh in start.sh).
 const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
@@ -51,7 +50,6 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
     ("ilhanpc-games", GAMES_SH),
     ("ilhanpc-devtools", DEVTOOLS_SH),
     ("ilhanpc-electron", ELECTRON_SH),
-    ("ilhanpc-gnome", GNOME_SH),
     ("ilhanpc-opencode", OPENCODE_SH),
     ("pip", PIP_SH),
     ("pip3", PIP_SH),

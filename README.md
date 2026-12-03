@@ -1,6 +1,6 @@
 # IlhanPC
 
-Android app (landscape) that runs **Ubuntu 24.04** (arm64, x86_64) with the **GNOME** desktop inside it (Xfce as the fallback);
+Android app (landscape) that runs **Ubuntu 24.04** (arm64, x86_64) with the **Xfce** desktop (Openbox, Yaru look) inside it;
 32-bit x86 phones and old installs run **Alpine Linux 3.24** with Xfce.
 App code is pure Rust on the NDK (`android-activity` NativeActivity). No Java/Kotlin, no VNC.
 
@@ -47,7 +47,7 @@ Local: `./scripts/fetch_rootfs.sh && ./scripts/fetch_proot.sh && cargo ndk -t ar
 
 A fresh install sets up **Ubuntu 24.04 LTS**: a small Alpine helper (the only thing bundled in the APK) downloads the
 official `ubuntu-base` image from `cdimage.ubuntu.com` over https and checks its SHA-256 against the list on the same
-server, the app unpacks it, then `guest/ubuntu-setup.sh` installs Xvfb, GNOME, the Xfce panel/desktop (fallback), Openbox and everyday tools
+server, the app unpacks it, then `guest/ubuntu-setup.sh` installs Xvfb, the Xfce panel/desktop, Openbox and everyday tools
 with apt. The helper is deleted again once Ubuntu is installed. The system is stored in `.distro` in the app data.
 
 - Existing Alpine installs keep running as Alpine (nothing is deleted or migrated).
@@ -74,11 +74,10 @@ The first start sets the IlhanPC logo wallpaper (`guest/wallpaper.png`, stored i
 `/usr/share/backgrounds/ilhanpc/`). After that the choice belongs to the user: right-click the desktop >
 Desktop Settings. To get the default back, delete `/root/.wallpaper_done` inside the system and restart the app.
 
-## Ubuntu look (Xfce fallback)
+## Ubuntu look
 
-GNOME (see below) is the desktop once it is installed. The look in this section belongs to the Xfce + Openbox desktop,
-which is installed as the fallback and is what runs until GNOME is installed, or when GNOME cannot start. To look like
-Ubuntu, a fresh Ubuntu install gets, with no extra step:
+The desktop is Xfce + Openbox. (GNOME was tried and removed again: with CPU-only drawing it was far too slow, about
+1 frame per second. `ubuntu-setup.sh` takes it off existing installs once.) To look like Ubuntu, a fresh Ubuntu install gets, with no extra step:
 
 - the Yaru theme, Yaru icons and the Ubuntu font (installed by `guest/ubuntu-setup.sh`, applied by `start.sh`),
 - dark panels, and the bottom dock moved to the left edge (done once on the first start, marker `/root/.dock_done`).
@@ -107,48 +106,6 @@ Electron and Chrome-style programs show a grey/blank window or refuse to start i
 menu entry into `/usr/local/share/applications` that starts them through `/usr/local/bin/ilhanpc-electron`, which adds
 those flags (Visual Studio Code also gets its own `--user-data-dir`, which it requires as root). It also creates
 `/usr/local/bin/code`, so `code .` works in a terminal. Launchers that were not made by this tool are left alone.
-
-## GNOME desktop (default on Ubuntu)
-
-GNOME (GNOME Shell with the Ubuntu dock and the Yaru theme) is the desktop at every start once it is installed.
-`guest/ubuntu-setup.sh` adds its packages to the Ubuntu install (existing installs download them on the next start, with
-internet: several hundred MB, about 2 GB of space; if there is not enough space the step is skipped). Xfce is **not**
-removed. It stays installed as the fallback, so a GNOME that cannot start never leaves a black screen:
-
-- `start.sh` starts GNOME as a separate session (`/root/session-gnome.sh`, through `dbus-launch`). The Xfce session
-  (`/root/session.sh`) runs instead when GNOME is not installed, when `/root/.gnome_off` exists, or when GNOME did not
-  start twice in a row. A GNOME that does not start is not tried again at every app start (that would be a black
-  screen of a minute or more each time): `/root/.gnome_failed` holds the checksum of the session script that failed,
-  so GNOME is tried again after an app update, with "Switch to GNOME desktop", `ilhanpc-gnome on` or `ilhanpc-gnome default on`.
-- While GNOME starts, a small window shows the end of the log instead of a black screen (closed again once GNOME Shell
-  is up). The FPS bar says `gnome starting` until then, and `gnome` afterwards.
-- Ways of starting, in this order: `gnome-shell --x11 --replace`, then `gnome-session-binary --builtin` (with the small
-  session `ilhanpc-minimal`, only the Shell; once with and once without `--disable-acceleration-check`). A way counts as
-  working when another window manager than Openbox/Xfwm4 has taken the screen (checked with `xprop`, package
-  `x11-utils`) **and** the Shell is still running 16 seconds later (the window manager name shows up before the Shell has
-  built its own screen); one that shows no GNOME Shell window within 150 seconds is stopped.
-- What the first test log showed (mutter 46.2 starts fine as an X11 compositor on Xvfb with llvmpipe, GLX is not the
-  problem): the Shell died 3 seconds in with `Gio.IOErrorEnum: Could not connect: No such file or directory` from
-  `loginManager.js` (`LoginManagerSystemd`), because there is no systemd and so no system D-Bus. Two things in
-  `session-gnome.sh` deal with that, and both are logged:
-  - a plain system bus (`dbus-daemon` with `/root/system-bus.conf`, no services behind it, listening on
-    `/run/dbus/system_bus_socket`) is started for the session, so every service that is missing fails the normal way;
-  - the Shell's own `loginManager.js` is read from `/usr/share/gnome-shell/gnome-shell-js.gresource`, patched so that it
-    uses the dummy login manager (the one the Shell uses on systems without systemd), and loaded instead of the original
-    through `G_RESOURCE_OVERLAYS=/org/gnome/shell=/root/gnome-overlay`. Also `/run/systemd/seats` is removed if it exists.
-- Log: `/root/gnome.log`, including a diagnostics block (versions, missing libraries, X extensions, `glxinfo`). The end of
-  it is copied to the phone's shared folder as `IlhanPC/gnome-log.txt` (internal storage), so it can be opened and sent
-  from the file manager. `ilhanpc-gnome status` shows the end of the log too.
-- First GNOME start only: animations off (no GPU), Yaru theme and icons, the Ubuntu dock, the logo wallpaper.
-- Back to Xfce: "Back to Xfce desktop" in the GNOME app grid, or `ilhanpc-gnome off`: Xfce until the app is opened again
-  (marker `/root/.try_xfce`). "Switch to GNOME desktop" in the Xfce menu, or `ilhanpc-gnome on`, switches back.
-- Xfce at every start instead: `ilhanpc-gnome default off` (creates `/root/.gnome_off`); `ilhanpc-gnome default on` undoes it.
-- Expect a few frames per second: GNOME needs a GPU compositor and here everything is drawn by the CPU. Whether it starts at
-  all inside proot (no systemd, no logind) has not been confirmed on a device yet.
-- Alpine (32-bit x86 and old installs) has no GNOME and keeps Xfce.
-
-The FPS line at the top of the screen ends with the name of the running window manager: `openbox` for the Xfce desktop,
-`gnome` for GNOME (read from `/tmp/wm` in the guest).
 
 ## OpenCode (AI coding agent)
 

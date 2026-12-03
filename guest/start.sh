@@ -174,7 +174,7 @@ if ! command -v openbox >/dev/null 2>&1; then
   elif command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openbox >/dev/null 2>&1; fi
 fi
 if command -v openbox >/dev/null 2>&1; then
-  # The FPS bar shows this word: the running window manager, "openbox" (here) or "gnome" (session-gnome.sh).
+  # The FPS bar shows this word: the running window manager.
   echo openbox > /tmp/wm
   openbox &
 else
@@ -240,252 +240,11 @@ wait $WM
 SES
 chmod 755 /root/session.sh
 
-# GNOME desktop (see ilhanpc-gnome): the default once installed, Xfce is the fallback.
-cat > /root/session-gnome.sh <<'GSES'
-#!/bin/sh
-# GNOME session. Exit code 0 = GNOME Shell came up (and has ended since), 1 = no way of starting it worked.
-# Everything is logged to /root/gnome.log. The end of the log is also copied to /sdcard/IlhanPC/gnome-log.txt, so it
-# can be opened (and sent) from the phone's file manager.
-LOG=/root/gnome.log
-SHARED=/sdcard/IlhanPC
-STATUS="IlhanPC: starting GNOME"
-if [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt 200000 ]; then
-  tail -n 400 "$LOG" > "$LOG.new" && mv -f "$LOG.new" "$LOG"
-fi
-echo "=== GNOME session $(date) ===" >> "$LOG"
-echo "Starting GNOME. This can take a minute. If it does not start, Xfce comes back by itself." >> "$LOG"
-copy_log() { [ -d "$SHARED" ] && tail -n 700 "$LOG" > "$SHARED/gnome-log.txt" 2>/dev/null; return 0; }
-stop_gnome() { pkill -x gnome-shell; pkill -f gnome-session-binary; pkill -x dconf-service; pkill -x gjs; return 0; }
-stop_status() { pkill -f "$STATUS" 2>/dev/null; return 0; }
-trap 'exit 143' TERM INT HUP
-trap 'stop_gnome; stop_status; copy_log' EXIT
-
-pkill -x openbox; pkill -x xfwm4; pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfsettingsd
-# The FPS bar shows this word: "gnome starting" until GNOME Shell is up, then "gnome".
-echo "gnome starting" > /tmp/wm
-export XDG_SESSION_TYPE=x11
-export XDG_CURRENT_DESKTOP=GNOME
-export XDG_SESSION_DESKTOP=gnome
-export DESKTOP_SESSION=gnome
-# GNOME needs the real dconf (the memory backend used for Xfce forgets everything).
-unset GSETTINGS_BACKEND
-mkdir -p /root/.gnome-autostart-empty
-
-# Instead of a black screen: a small window with the end of the log while GNOME starts (closed again once it is up).
-if command -v xfce4-terminal >/dev/null 2>&1; then
-  xfce4-terminal --disable-server --title "$STATUS" --geometry=90x18+110+40 -e "tail -n 30 -F $LOG" >/dev/null 2>&1 &
-fi
-# A copy of the log for the phone's file manager, refreshed while GNOME starts.
-( while :; do copy_log; sleep 5; done ) &
-COPIER=$!
-SYSBUS=
-trap 'kill $COPIER $SYSBUS 2>/dev/null; stop_gnome; stop_status; copy_log' EXIT
-
-diag() {
-  echo "--- diagnostics"
-  echo "arch: $(uname -m)   kernel: $(uname -r)"
-  echo "DISPLAY=$DISPLAY  XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR  DBUS=${DBUS_SESSION_BUS_ADDRESS:-none}"
-  echo "free space: $(df -Pm /usr 2>/dev/null | awk 'NR==2 {print $4}') MB   memory: $(awk '/MemAvailable/ {print int($2 / 1024) " MB available"}' /proc/meminfo 2>/dev/null)"
-  dpkg -l gnome-shell gnome-session-bin mutter-common libmutter-14-0 libgl1-mesa-dri 2>/dev/null | awk '/^ii/ {print "  " $2 " " $3}'
-  gnome-shell --version 2>&1 | head -2
-  ldd /usr/bin/gnome-shell 2>&1 | grep -i 'not found'
-  command -v xrandr >/dev/null 2>&1 && xrandr 2>&1 | head -3
-  command -v xdpyinfo >/dev/null 2>&1 && xdpyinfo 2>&1 | grep -E 'GLX|RANDR|Composite|DAMAGE|XInputExtension|XKEYBOARD|SYNC|Present|XFIXES' | head -12
-  command -v glxinfo >/dev/null 2>&1 && glxinfo -B 2>&1 | head -12
-  command -v dbus-send >/dev/null 2>&1 && dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>&1 | head -4
-  echo "--- end diagnostics"
-}
-diag >> "$LOG" 2>&1
-
-# GNOME Shell talks to the system D-Bus (login1, UPower, colord ...). Without systemd there is no system bus, and the
-# Shell then stops at the first place that asks for it ("Could not connect: No such file or directory", seen in the log
-# of the first tests). A plain permissive bus with no services behind it makes the missing services fail the normal
-# way, like on a desktop without systemd.
-start_system_bus() {
-  mkdir -p /run/dbus
-  if [ -S /run/dbus/system_bus_socket ] && dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; then
-    echo "system bus: already running"
-    return 0
-  fi
-  rm -f /run/dbus/system_bus_socket
-  cat > /root/system-bus.conf <<'BUSCONF'
-<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>system</type>
-  <listen>unix:path=/run/dbus/system_bus_socket</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow user="*"/>
-    <allow own="*"/>
-    <allow send_type="method_call"/>
-    <allow send_type="signal"/>
-    <allow send_type="method_return"/>
-    <allow send_type="error"/>
-    <allow receive_type="method_call"/>
-    <allow receive_type="signal"/>
-    <allow receive_type="method_return"/>
-    <allow receive_type="error"/>
-  </policy>
-</busconfig>
-BUSCONF
-  dbus-daemon --config-file=/root/system-bus.conf --nofork --nopidfile >> "$LOG" 2>&1 &
-  SYSBUS=$!
-  i=0
-  while [ ! -S /run/dbus/system_bus_socket ] && [ $i -lt 50 ]; do
-    sleep 0.1
-    i=$((i + 1))
-  done
-  if [ -S /run/dbus/system_bus_socket ]; then echo "system bus: started (pid $SYSBUS)"; else echo "system bus: could not be started"; fi
-}
-
-# The Shell picks its "login manager" with a check for /run/systemd/seats and then needs systemd's login1 service.
-# There is no login1 here, so the dummy login manager (the one the Shell itself uses without systemd) is forced:
-# loginManager.js is read out of the Shell's resource file, patched, and loaded instead of the original through
-# G_RESOURCE_OVERLAYS. Done at every start, so it follows package updates.
-patch_login_manager() {
-  OVL=/root/gnome-overlay
-  rm -rf "$OVL"
-  mkdir -p "$OVL/misc"
-  got=0
-  for res in /usr/share/gnome-shell/gnome-shell-js.gresource /usr/lib/gnome-shell/*.gresource; do
-    [ -f "$res" ] || continue
-    if gresource extract "$res" /org/gnome/shell/misc/loginManager.js > "$OVL/misc/orig.js" 2>/dev/null && [ -s "$OVL/misc/orig.js" ]; then got=1; break; fi
-  done
-  if [ $got = 0 ]; then
-    echo "login manager patch: loginManager.js not found in the resource files"
-    rm -rf "$OVL"
-    return 1
-  fi
-  sed -E "s#GLib\.access\(['\"]/run/systemd/seats['\"], *0\) *>= *0#false#" "$OVL/misc/orig.js" > "$OVL/misc/loginManager.js"
-  if cmp -s "$OVL/misc/orig.js" "$OVL/misc/loginManager.js"; then
-    sed -E 's#new LoginManagerSystemd\(\)#new LoginManagerDummy()#' "$OVL/misc/orig.js" > "$OVL/misc/loginManager.js"
-  fi
-  if cmp -s "$OVL/misc/orig.js" "$OVL/misc/loginManager.js"; then
-    echo "login manager patch: loginManager.js looks different than expected, not patched"
-    rm -rf "$OVL"
-    return 1
-  fi
-  rm -f "$OVL/misc/orig.js"
-  export G_RESOURCE_OVERLAYS="/org/gnome/shell=$OVL"
-  echo "login manager patch: done (dummy login manager, no systemd needed)"
-  return 0
-}
-
-if [ -e /run/systemd/seats ]; then
-  echo "removing /run/systemd/seats (it makes the Shell expect systemd)" >> "$LOG"
-  rm -rf /run/systemd/seats
-fi
-export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket
-{ start_system_bus; patch_login_manager; } >> "$LOG" 2>&1
-
-# First GNOME start only: settings that suit a phone without a GPU (animations off), Yaru, Ubuntu dock, logo wallpaper.
-if [ ! -e /root/.gnome_configured ]; then
-  (
-    n=0
-    while [ $n -lt 60 ]; do
-      gsettings get org.gnome.shell enabled-extensions >/dev/null 2>&1 && break
-      n=$((n + 1))
-      sleep 1
-    done
-    gsettings set org.gnome.desktop.interface enable-animations false
-    gsettings set org.gnome.desktop.session idle-delay 0
-    [ -d /usr/share/themes/Yaru ] && gsettings set org.gnome.desktop.interface gtk-theme Yaru
-    [ -d /usr/share/icons/Yaru ] && gsettings set org.gnome.desktop.interface icon-theme Yaru
-    [ -d /usr/share/gnome-shell/extensions/ubuntu-dock@ubuntu.com ] && gsettings set org.gnome.shell enabled-extensions "['ubuntu-dock@ubuntu.com']"
-    W=/usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png
-    if [ -f "$W" ]; then
-      gsettings set org.gnome.desktop.background picture-uri "file://$W"
-      gsettings set org.gnome.desktop.background picture-uri-dark "file://$W"
-      gsettings set org.gnome.desktop.background picture-options zoom
-    fi
-    touch /root/.gnome_configured
-  ) >> "$LOG" 2>&1 &
-fi
-
-# True (0) when another window manager than Openbox/Xfwm4 now owns the screen, which means GNOME Shell is up.
-# 2 = cannot tell (xprop is not installed yet).
-ready() {
-  command -v xprop >/dev/null 2>&1 || return 2
-  wid=$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | sed -n 's/.*window id # *//p')
-  [ -n "$wid" ] || return 1
-  wname=$(xprop -id "$wid" _NET_WM_NAME 2>/dev/null | sed -n 's/^[^=]*= *"\(.*\)"$/\1/p')
-  [ -n "$wname" ] || return 1
-  case "$wname" in
-    *[Oo]penbox*|*[Xx]fwm*) return 1 ;;
-  esac
-  return 0
-}
-
-# Runs one way of starting GNOME. Succeeds when GNOME Shell came up. A way that shows no GNOME Shell window within
-# 150 seconds is stopped (otherwise a hung start would leave the screen black for good).
-try() {
-  echo "--- $*" >> "$LOG"
-  t0=$(date +%s)
-  "$@" >> "$LOG" 2>&1 &
-  pid=$!
-  ok=0
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 2
-    now=$(date +%s)
-    ready
-    r=$?
-    # Without xprop the only sign is that the program is still running after 20 seconds.
-    if [ $r = 0 ] || { [ $r = 2 ] && [ $((now - t0)) -ge 20 ]; }; then
-      echo "--- GNOME Shell window after $((now - t0))s (window manager: ${wname:-unknown}), checking that it stays up" >> "$LOG"
-      # The window manager name shows up before the Shell has built its own screen (the first tests crashed 1-2 seconds
-      # after it), so it only counts as working when the process is still running 16 seconds later.
-      k=0
-      while [ $k -lt 8 ] && kill -0 "$pid" 2>/dev/null; do
-        sleep 2
-        k=$((k + 1))
-      done
-      if kill -0 "$pid" 2>/dev/null; then
-        ok=1
-        echo "--- GNOME Shell is up and stable" >> "$LOG"
-        echo gnome > /tmp/wm
-        ( sleep 3; stop_status ) &
-      else
-        echo "--- GNOME Shell stopped within 16 seconds of its window appearing" >> "$LOG"
-      fi
-      break
-    fi
-    if [ $((now - t0)) -ge 150 ]; then
-      echo "--- no GNOME Shell window after 150s, stopping this way" >> "$LOG"
-      kill "$pid" 2>/dev/null
-      sleep 2
-      kill -9 "$pid" 2>/dev/null
-      break
-    fi
-  done
-  if [ $ok = 1 ]; then
-    wait "$pid"
-    rc=$?
-    echo "--- GNOME ended rc=$rc after $(($(date +%s) - t0))s" >> "$LOG"
-    return 0
-  fi
-  wait "$pid" 2>/dev/null
-  echo "--- did not start (rc=$?) after $(($(date +%s) - t0))s" >> "$LOG"
-  stop_gnome
-  sleep 1
-  return 1
-}
-
-# The Shell on its own first (fewest parts), then through the session manager.
-try gnome-shell --x11 --replace && exit 0
-if command -v gnome-session-binary >/dev/null 2>&1; then
-  try gnome-session-binary --builtin --disable-acceleration-check --session=ilhanpc-minimal --autostart=/root/.gnome-autostart-empty && exit 0
-  try gnome-session-binary --builtin --session=ilhanpc-minimal --autostart=/root/.gnome-autostart-empty && exit 0
-fi
-echo "--- GNOME could not be started, Xfce is used instead" >> "$LOG"
-exit 1
-GSES
-chmod 755 /root/session-gnome.sh
-mkdir -p /usr/local/share/gnome-session/sessions
-cat > /usr/local/share/gnome-session/sessions/ilhanpc-minimal.session <<'GSS'
-[GNOME Session]
-Name=IlhanPC minimal GNOME
-RequiredComponents=org.gnome.Shell;
-GSS
+# GNOME was tried and removed (too slow without a GPU). Tidy up what it left behind in an existing install.
+rm -rf /root/session-gnome.sh /root/gnome-overlay /root/system-bus.conf /root/.gnome-autostart-empty /usr/local/share/gnome-session
+rm -f /root/.gnome_configured /root/.gnome_failed /root/.gnome_off /root/.try_gnome /root/.try_xfce /root/gnome.log \
+  /usr/local/bin/ilhanpc-gnome /usr/local/share/applications/ilhanpc-gnome.desktop /usr/local/share/applications/ilhanpc-back-to-xfce.desktop \
+  /sdcard/IlhanPC/gnome-log.txt 2>/dev/null
 
 # Desktop icons (launchers must be executable to show up).
 mkdir -p /root/Desktop
@@ -574,28 +333,6 @@ DSK
 fi
 
 if [ ! -f /etc/alpine-release ]; then
-cat > /usr/local/share/applications/ilhanpc-gnome.desktop <<'DSK'
-[Desktop Entry]
-Type=Application
-Name=Switch to GNOME desktop
-Comment=Ubuntu's own desktop (GNOME) instead of Xfce
-Exec=xfce4-terminal --hold -e "sh /usr/local/bin/ilhanpc-gnome"
-Icon=ubuntu-logo-icon
-Terminal=false
-Categories=System;Settings;
-NotShowIn=GNOME;
-DSK
-cat > /usr/local/share/applications/ilhanpc-back-to-xfce.desktop <<'DSK'
-[Desktop Entry]
-Type=Application
-Name=Back to Xfce desktop
-Comment=Leave GNOME and use the lighter Xfce desktop until the app is opened again
-Exec=sh /usr/local/bin/ilhanpc-gnome off
-Icon=system-log-out
-Terminal=false
-Categories=System;
-OnlyShowIn=GNOME;
-DSK
 cat > /usr/local/share/applications/ilhanpc-opencode.desktop <<'DSK'
 [Desktop Entry]
 Type=Application
@@ -706,54 +443,11 @@ if [ ! -e /root/.fc_done ]; then
   ( fc-cache -f >/dev/null 2>&1; touch /root/.fc_done ) &
 fi
 
-# Keep the screen alive: desktop sessions are restarted when they end.
-# GNOME is the default desktop once it is installed (opt out: ilhanpc-gnome default off). Xfce is the fallback: it is
-# used when GNOME is not installed, when GNOME did not start twice in a row, or when "Back to Xfce" was chosen
-# (/root/.try_xfce, only until the app is opened again). A GNOME that did not start is not tried again at every start
-# (that would be a long black screen each time): /root/.gnome_failed holds the checksum of the GNOME session script
-# that failed, so it is tried again after an app update (new script), with "Switch to GNOME desktop" or with
-# "ilhanpc-gnome default on".
-rm -f /root/.try_xfce
+# Keep the screen alive: the desktop session is restarted when it ends.
 (
   n=0
-  gn_fail=0
-  gcheck=$(cksum < /root/session-gnome.sh 2>/dev/null)
   while [ $n -lt 5 ]; do
     xrdb -merge /dev/null 2>/dev/null
-    want_gnome=0
-    if [ -x /usr/bin/gnome-shell ]; then
-      if [ -e /root/.try_gnome ]; then
-        want_gnome=1
-        rm -f /root/.try_gnome
-      elif [ ! -e /root/.gnome_off ] && [ ! -e /root/.try_xfce ] && [ $gn_fail -lt 2 ]; then
-        if [ "$(cat /root/.gnome_failed 2>/dev/null)" = "$gcheck" ]; then
-          echo "GNOME did not start with this version before, using Xfce (log: /sdcard/IlhanPC/gnome-log.txt). Applications > Switch to GNOME desktop tries again."
-          gn_fail=2
-        else
-          want_gnome=1
-        fi
-      fi
-    fi
-    if [ $want_gnome = 1 ]; then
-      echo "Starting the GNOME session (log: /root/gnome.log, copy: /sdcard/IlhanPC/gnome-log.txt)..."
-      g0=$(date +%s)
-      dbus-launch --exit-with-session /root/session-gnome.sh
-      grc=$?
-      g1=$(date +%s)
-      if [ -e /root/.try_xfce ]; then
-        echo "GNOME left on request"
-      elif [ $grc -ne 0 ] || [ $((g1 - g0)) -lt 30 ]; then
-        gn_fail=$((gn_fail + 1))
-        echo "GNOME did not start (code $grc, $((g1 - g0))s), $gn_fail/2, see /sdcard/IlhanPC/gnome-log.txt"
-        if [ $gn_fail -ge 2 ]; then echo "$gcheck" > /root/.gnome_failed; fi
-      else
-        gn_fail=0
-        rm -f /root/.gnome_failed
-        echo "GNOME session ended"
-      fi
-      sleep 2
-      continue
-    fi
     t0=$(date +%s)
     dbus-launch --exit-with-session /root/session.sh
     t1=$(date +%s)
