@@ -167,3 +167,11 @@ in app storage ("failed to unpack"): the first 26.04 start therefore ended with 
 failed hard-link entry into a symbolic link to the same file (`unpack_entry` in `src/boot.rs`), and the release stamp is `26.04-r2`, so a system
 unpacked by the first 26.04 build is deleted and unpacked again. `coreutils-from-gnu` (apt) can switch to GNU tools if a Rust tool misbehaves
 (`apt install coreutils-from-gnu coreutils-from-uutils- --allow-remove-essential`); not needed by the scripts so far.
+
+## Desktop report (troubleshooting)
+
+`start.sh` keeps what the desktop programs print in `/tmp/desktop.log` and writes `/tmp/desktop-report.txt` 25 s after start, every 60 s,
+and whenever the session ends: Ubuntu version, missing libraries of openbox/xfce4-panel/xfdesktop, installed state of the key packages, icon
+themes, running processes and the last 150 log lines. It is copied to `/sdcard/IlhanPC/desktop-log.txt` (needs the storage permission).
+Suspected on Ubuntu 26.04: gdk-pixbuf 2.44 loads images through *glycin*, which starts a `bwrap` sandbox that cannot work inside proot, so
+icons would be missing; not confirmed yet.

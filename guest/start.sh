@@ -241,7 +241,7 @@ fi
 if command -v openbox >/dev/null 2>&1; then
   # The FPS bar shows this word: the running window manager.
   echo openbox > /tmp/wm
-  openbox &
+  openbox >> /tmp/desktop.log 2>&1 &
   [ -n "$BIGCPUS" ] && taskset -pc "$BIGCPUS" $! >/dev/null 2>&1
 else
   echo xfwm4 > /tmp/wm
@@ -251,7 +251,8 @@ WM=$!
 
 # Restart helper: panel and settings daemon come back by themselves if they ever crash.
 SUPS=
-sup() { ( while :; do "$@" >/dev/null 2>&1; sleep 2; done ) & SUPS="$SUPS $!"; }
+DLOG=/tmp/desktop.log
+sup() { ( while :; do echo "--- start $* $(date +%T)" >> "$DLOG"; "$@" >> "$DLOG" 2>&1; echo "--- exit $? : $1 $(date +%T)" >> "$DLOG"; sleep 2; done ) & SUPS="$SUPS $!"; }
 cleanup() { [ -n "$SUPS" ] && kill $SUPS 2>/dev/null; pkill -x xfce4-panel; pkill -x xfsettingsd; pkill -x xfdesktop; }
 trap cleanup EXIT
 
@@ -581,6 +582,34 @@ if [ ! -e /root/.fc_done ]; then
   ( fc-cache -f >/dev/null 2>&1; touch /root/.fc_done ) &
 fi
 
+# Desktop report for troubleshooting: what is installed, which libraries are missing and what the desktop programs printed.
+# Copied to /sdcard/IlhanPC/desktop-log.txt (needs the storage permission) a while after start and again every time the session ends.
+: > /tmp/desktop.log
+desktop_report() {
+  R=/tmp/desktop-report.txt
+  {
+    echo "=== IlhanPC desktop report $(date)"
+    grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release 2>/dev/null
+    uname -m
+    echo "--- coreutils"; ls -l /usr/bin/env /usr/bin/ls /usr/bin/coreutils 2>&1 | head -n 5
+    echo "--- programs"
+    for b in openbox xfce4-panel xfdesktop xfsettingsd xfce4-terminal bwrap; do
+      p=$(command -v $b 2>/dev/null); echo "$b: ${p:-NOT FOUND}"
+      [ -n "$p" ] && ldd "$p" 2>&1 | grep -i 'not found'
+    done
+    echo "--- packages"
+    for pk in xfce4-panel xfdesktop4 xfce4-settings openbox adwaita-icon-theme adwaita-icon-theme-legacy yaru-theme-icon yaru-theme-gtk librsvg2-common libgdk-pixbuf-2.0-0 libglycin-2-0 glycin-loaders bubblewrap; do
+      printf '%s: ' "$pk"; dpkg-query -W -f='${Status} ${Version}\n' "$pk" 2>&1 | head -n 1
+    done
+    echo "--- icon themes"; ls /usr/share/icons 2>&1 | tr '\n' ' '; echo
+    echo "--- theme files"; cat /root/.theme_gtk /root/.theme_icons 2>&1
+    echo "--- processes"; ps -eo pid,etime,args 2>/dev/null | grep -E 'openbox|xfce4-panel|xfdesktop|xfsettingsd|dbus|Xvfb' | grep -v grep | head -n 12
+    echo "--- desktop.log (last 150 lines)"; tail -n 150 /tmp/desktop.log 2>&1
+  } > "$R" 2>&1
+  if [ -d /sdcard/IlhanPC ] && [ -w /sdcard/IlhanPC ]; then cp -f "$R" /sdcard/IlhanPC/desktop-log.txt 2>/dev/null; fi
+}
+( sleep 25; desktop_report; while :; do sleep 60; desktop_report; done ) &
+
 # Keep the screen alive: the desktop session is restarted when it ends.
 (
   n=0
@@ -592,6 +621,7 @@ fi
     # A session that ran for a while was not a crash loop: start counting again.
     if [ $((t1 - t0)) -gt 60 ]; then n=0; else n=$((n + 1)); fi
     echo "Xfce session ended ($n/5), restarting in 2s..."
+    desktop_report
     sleep 2
   done
 ) &
