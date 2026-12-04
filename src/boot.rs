@@ -35,6 +35,7 @@ const PIP_SH: &str = include_str!("../guest/pip-wrap.sh");
 const DEVTOOLS_SH: &str = include_str!("../guest/devtools-setup.sh");
 const ELECTRON_SH: &str = include_str!("../guest/electron-run.sh");
 const OPENCODE_SH: &str = include_str!("../guest/opencode-setup.sh");
+const BWRAP_SHIM: &str = include_str!("../guest/bwrap-shim.sh");
 /// Default desktop wallpaper (applied once on the first start, see session.sh in start.sh).
 const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
 const CURSOR_TGZ: &[u8] = include_bytes!("../guest/cursor-VioletVOutline.tar.gz");
@@ -54,6 +55,7 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
     ("ilhanpc-devtools", DEVTOOLS_SH),
     ("ilhanpc-electron", ELECTRON_SH),
     ("ilhanpc-opencode", OPENCODE_SH),
+    ("bwrap", BWRAP_SHIM),
     ("ilhanpc-security", SECURITY_SH),
     ("ilhanpc-theme", THEME_SH),
     ("pip", PIP_SH),

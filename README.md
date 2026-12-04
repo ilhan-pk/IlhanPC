@@ -174,4 +174,6 @@ unpacked by the first 26.04 build is deleted and unpacked again. `coreutils-from
 and whenever the session ends: Ubuntu version, missing libraries of openbox/xfce4-panel/xfdesktop, installed state of the key packages, icon
 themes, running processes and the last 150 log lines. It is copied to `/sdcard/IlhanPC/desktop-log.txt` (needs the storage permission).
 Suspected on Ubuntu 26.04: gdk-pixbuf 2.44 loads images through *glycin*, which starts a `bwrap` sandbox that cannot work inside proot, so
-icons would be missing; not confirmed yet.
+icons would be missing. Confirmed by the first report: `bwrap ... glycin-image-rs` exited with status 1, the panel and xfdesktop aborted
+(`Failed to load .../image-missing.png: Loader process exited early`). Fix: `guest/bwrap-shim.sh` is written to `/usr/local/bin/bwrap` on every
+start; it reads the bwrap command line and runs the image decoder without a sandbox (open file descriptors stay open).
