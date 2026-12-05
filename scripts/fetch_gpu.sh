@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
 # EXPERIMENTAL GPU bridge: fetch the virgl test server and ANGLE (OpenGL ES on top of Vulkan) from the Termux
 # repository and drop them into jniLibs (arm64 only).  usage: fetch_gpu.sh [out-dir]
-#   ANGLE_MODE = vulkan-null (default) | vulkan | gl      (which ANGLE build of angle-android is bundled)
+#   ANGLE_MODE  = vulkan-null (default) | vulkan | gl      which ANGLE build of angle-android is bundled
+#   TERMUX_BASE = repository URL (default: the Termux main repository; a file:// URL is fine for local tests)
 #
 # This script NEVER fails the build. If a package, a file or a download is missing the app is simply built
 # without the bridge, and the `gpu` command in the guest says so. Nothing here changes the normal CPU desktop.
 set -uo pipefail
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${1:-app/src/main/jniLibs/arm64-v8a}"
 MODE="${ANGLE_MODE:-vulkan-null}"
-BASE="https://packages.termux.dev/apt/termux-main"
+BASE="${TERMUX_BASE:-https://packages.termux.dev/apt/termux-main}"
 PFX="data/data/com.termux/files/usr"
 WORK="$(mktemp -d)"
 
-# Packages that must NOT be bundled: they would replace the phone's own Vulkan/GL loaders (or the ANGLE symlinks).
-SKIP_PKGS=' vulkan-loader vulkan-loader-generic vulkan-loader-android vulkan-headers mesa libglvnd '
-# Library names that must never be copied for the same reason.
-skip_lib() {
+# Packages that must NOT be bundled: they would replace the phone's own Vulkan loader or are huge (Mesa).
+SKIP_PKGS=' vulkan-loader vulkan-loader-generic vulkan-loader-android vulkan-headers mesa '
+# Libraries the phone itself provides (Android system libraries and its OpenGL ES / Vulkan loaders): never bundled.
+is_system_lib() {
   case "$1" in
-    libvulkan.so|libEGL.so|libGL.so|libGLX.so|libGLdispatch.so|libOpenGL.so|libGLESv1_CM.so|libGLESv2.so|libGLESv3.so) return 0 ;;
+    libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libstdc++.so|libnativewindow.so|libsync.so|libjnigraphics.so|libOpenSLES.so|libmediandk.so) return 0 ;;
+    libvulkan.so|libEGL.so|libGL.so|libGLX.so|libOpenGL.so|libGLESv1_CM.so|libGLESv2.so|libGLESv3.so) return 0 ;;
   esac
   return 1
 }
@@ -40,7 +43,7 @@ fetch_closure() { # fetch_closure <package>: the package and everything it depen
     pkg="${QUEUE[0]}"; QUEUE=("${QUEUE[@]:1}")
     [ -n "${SEEN[$pkg]:-}" ] && continue
     SEEN[$pkg]=1
-    case "$SKIP_PKGS" in *" $pkg "*) echo "skip $pkg (phone's own loader is used)"; continue ;; esac
+    case "$SKIP_PKGS" in *" $pkg "*) echo "skip $pkg (not bundled on purpose)"; continue ;; esac
     FN=$(field "$pkg" Filename)
     if [ -z "$FN" ]; then echo "skip $pkg (not in repo)"; continue; fi
     echo "fetch $pkg"
@@ -51,6 +54,27 @@ fetch_closure() { # fetch_closure <package>: the package and everything it depen
   done
 }
 
+# Bundle every library the given file needs (and what those need). Versioned names (libfoo.so.1) are turned into libfoo.so inside
+# the files, because only lib*.so can be shipped in an APK. A file that is already in $OUT is never replaced (proot's own libraries).
+UNRESOLVED=()
+resolve_needs() { # resolve_needs <file in OUT>
+  local file="$1" line new orig cand src
+  while IFS=$'\t' read -r new orig; do
+    [ -n "$new" ] || continue
+    is_system_lib "$new" && continue
+    [ -e "$OUT/$new" ] && continue
+    src=""
+    while IFS= read -r cand; do
+      [ -e "$cand" ] || continue            # a dangling symlink
+      src="$cand"; break
+    done < <(find "$WORK/x" \( -name "$orig" -o -name "$new" \) \( -type f -o -type l \) 2>/dev/null | sort)
+    if [ -z "$src" ]; then UNRESOLVED+=("$new (needed by $(basename "$file"))"); continue; fi
+    cp -L "$src" "$OUT/$new" && chmod 755 "$OUT/$new"
+    echo "bundled $new (from $(echo "$src" | sed "s|$WORK/x/||; s|$PFX/||"))"
+    resolve_needs "$OUT/$new"
+  done < <(python3 "$HERE/elf_unversion.py" "$file")
+}
+
 main() {
   mkdir -p "$OUT" || return 1
   curl -fsSL "$BASE/dists/stable/main/binary-aarch64/Packages" -o "$WORK/Packages" || { echo "cannot read the Termux package index"; return 1; }
@@ -59,19 +83,22 @@ main() {
   fetch_closure virglrenderer-android
   fetch_closure angle-android
 
-  echo "--- files in the virglrenderer packages ---"
-  find "$WORK/x/virglrenderer" "$WORK/x/virglrenderer-android" -type f 2>/dev/null | sed "s|$WORK/x/||; s|$PFX/||" | head -n 60
+  echo "--- virgl files found (symlinks shown with their target) ---"
+  find "$WORK/x" \( -iname '*virgl*' -o -iname '*epoxy*' \) \( -type f -o -type l \) -printf '%P -> %l\n' 2>/dev/null | sed "s|$PFX/||" | head -n 40
 
-  # The two server variants: ANGLE build (libepoxy with libEGL.so.1 names) and the Android-native one.
-  local SRV SRVA
-  SRV=$(find "$WORK/x/virglrenderer/$PFX/bin" -maxdepth 1 -type f -name 'virgl_test_server*' ! -name '*android*' 2>/dev/null | head -n 1)
-  SRVA=$(find "$WORK/x/virglrenderer-android/$PFX/bin" -maxdepth 1 -type f -name 'virgl_test_server*' 2>/dev/null | head -n 1)
-  echo "server (ANGLE) : ${SRV:-not found}"
-  echo "server (native): ${SRVA:-not found}"
-  if [ -z "$SRV" ] && [ -z "$SRVA" ]; then echo "no virgl test server found: GPU bridge not bundled"; return 1; fi
+  # The server: a regular file anywhere (Termux keeps it in libexec/virglrenderer and only links it from bin/), else a symlink that resolves.
+  local SRV="" f
+  SRV=$(find "$WORK/x" -type f -name 'virgl_test_server*' 2>/dev/null | sort | head -n 1)
+  if [ -z "$SRV" ]; then
+    while IFS= read -r f; do
+      [ -f "$(readlink -f "$f")" ] && { SRV="$(readlink -f "$f")"; break; }
+    done < <(find "$WORK/x" -type l -name 'virgl_test_server*' 2>/dev/null | sort)
+  fi
+  echo "server: ${SRV:-not found}"
+  if [ -z "$SRV" ]; then echo "no virgl test server found: GPU bridge not bundled"; return 1; fi
 
   # ANGLE libraries of the chosen backend (libEGL_angle.so, libGLESv2_angle.so, ...). Their names are unique, so they may replace.
-  local AD n=0 f
+  local AD n=0
   AD="$WORK/x/angle-android/$PFX/opt/angle-android/$MODE"
   if [ -d "$AD" ]; then
     while IFS= read -r f; do cp -L "$f" "$OUT/$(basename "$f")" && n=$((n+1)); done < <(find "$AD" -name 'lib*.so')
@@ -81,26 +108,25 @@ main() {
     find "$WORK/x/angle-android/$PFX/opt" -maxdepth 2 -type d 2>/dev/null | sed "s|$WORK/x/||"
   fi
 
-  [ -n "$SRV" ]  && cp -L "$SRV"  "$OUT/libvirgl_test_server.so"
-  [ -n "$SRVA" ] && cp -L "$SRVA" "$OUT/libvirgl_test_server_android.so"
+  cp -L "$SRV" "$OUT/libvirgl_test_server.so" && chmod 755 "$OUT/libvirgl_test_server.so"
+  resolve_needs "$OUT/libvirgl_test_server.so"
+  for f in "$OUT"/libEGL_angle.so "$OUT"/libGLESv2_angle.so "$OUT"/libGLESv1_CM_angle.so; do
+    [ -e "$f" ] && resolve_needs "$f"
+  done
 
-  # Dependency libraries. Never replace a file that is already there (proot's own libraries share some names).
-  for f in "$WORK"/x/*/"$PFX"/lib/lib*.so; do
+  echo "--- what the files need now (NEEDED), RUNPATH, hard-coded socket strings ---"
+  for f in "$OUT"/libvirgl_test_server.so "$OUT"/libvirglrenderer.so "$OUT"/libEGL_angle.so "$OUT"/libGLESv2_angle.so; do
     [ -e "$f" ] || continue
-    skip_lib "$(basename "$f")" && continue
-    [ -e "$OUT/$(basename "$f")" ] || cp -L "$f" "$OUT/$(basename "$f")"
+    echo "$(basename "$f"):"
+    readelf -d "$f" 2>/dev/null | awk '/NEEDED|RUNPATH|RPATH|SONAME/ {print "   " $0}' | sed 's/^   *0x[0-9a-f]* */   /'
   done
-  chmod 755 "$OUT"/libvirgl_test_server*.so 2>/dev/null
-
-  echo "--- what the servers need (NEEDED) and where the socket path is hard-coded ---"
-  for b in "$OUT"/libvirgl_test_server*.so; do
-    [ -e "$b" ] || continue
-    echo "$(basename "$b"):"
-    readelf -d "$b" 2>/dev/null | awk '/NEEDED/ {gsub(/[\[\]]/,"",$5); print "   needs " $5}'
-    grep -a -o '[A-Za-z0-9_/.-]*virgl_test[A-Za-z0-9_/.-]*' "$b" | sort -u | sed 's/^/   path-string: /'
-  done
+  grep -a -o '[A-Za-z0-9_/.-]*\.virgl_test[A-Za-z0-9_/.-]*' "$OUT/libvirgl_test_server.so" | sort -u | sed 's/^/   socket string: /'
+  if [ ${#UNRESOLVED[@]} -gt 0 ]; then
+    echo "--- NOT FOUND (the server will not start unless the phone provides them) ---"
+    printf '   %s\n' "${UNRESOLVED[@]}"
+  fi
   echo "--- bundled GPU files ---"
-  ls -l "$OUT" | grep -i -E 'virgl|angle|epoxy' || true
+  ls -l "$OUT" | grep -i -E 'virgl|angle|epoxy|drm|c\+\+' || true
   return 0
 }
 

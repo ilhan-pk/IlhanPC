@@ -12,6 +12,7 @@
 use crate::boot::{Paths, Shared};
 use std::fs::{self, File};
 use std::io::Write;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
@@ -110,43 +111,62 @@ fn set_status(p: &Paths, text: &str) {
 }
 
 fn start(p: &Paths, mode: &str) -> Result<Child, String> {
-    let name = if mode == "android" { "libvirgl_test_server_android.so" } else { "libvirgl_test_server.so" };
+    // Termux 1.3 ships ONE server (bin/virgl_test_server_android is a link to it); the mode only changes which EGL/GLES it finds.
+    let Some(name) = ["libvirgl_test_server.so", "libvirgl_test_server_android.so"].into_iter().find(|n| p.libdir.join(n).exists()) else {
+        return Err(
+            "libvirgl_test_server.so is not part of this build (the GPU files could not be downloaded when the app was built)".into()
+        );
+    };
     let bin = p.libdir.join(name);
-    if !bin.exists() {
-        return Err(format!("{name} is not part of this build (the GPU files could not be downloaded when the app was built)"));
-    }
     let sock = p.rootfs.join(SOCKET);
     let _ = fs::remove_file(&sock);
     if sock.as_os_str().len() > 100 {
         return Err(format!("the socket path is too long for a unix socket ({} bytes): {}", sock.as_os_str().len(), sock.display()));
     }
 
-    // ANGLE mode: libepoxy inside the server asks for libEGL / libGLESv2 under their usual names; give it ANGLE under those names.
-    let mut ld = String::new();
-    if mode == "angle" {
-        if !p.libdir.join("libEGL_angle.so").exists() || !p.libdir.join("libGLESv2_angle.so").exists() {
-            return Err("the ANGLE libraries (libEGL_angle.so, libGLESv2_angle.so) are not part of this build".into());
-        }
-        let dir = p.data.join("gpu/angle");
-        fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        for (link, target) in [
-            ("libEGL.so", "libEGL_angle.so"),
-            ("libEGL.so.1", "libEGL_angle.so"),
-            ("libGLESv2.so", "libGLESv2_angle.so"),
-            ("libGLESv2.so.2", "libGLESv2_angle.so"),
-            ("libGLESv1_CM.so", "libGLESv1_CM_angle.so"),
-            ("libGLESv1_CM.so.1", "libGLESv1_CM_angle.so"),
-        ] {
-            let t = p.libdir.join(target);
-            if t.exists() {
-                let l = dir.join(link);
-                let _ = fs::remove_file(&l);
-                let _ = std::os::unix::fs::symlink(&t, &l);
-            }
-        }
-        ld = format!("{}:", dir.display());
+    // The server (libepoxy inside it) asks for libEGL / libGLESv2 under their usual names, with and without a version number.
+    // angle   : those names lead to ANGLE (OpenGL ES on Vulkan), which is bundled in the app
+    // android : those names lead to the phone's own OpenGL ES driver in /system/lib64
+    let (sub, sources): (&str, [(&str, &str, std::path::PathBuf); 3]) = if mode == "android" {
+        let sys = Path::new("/system/lib64");
+        (
+            "android",
+            [
+                ("libEGL", "1", sys.join("libEGL.so")),
+                ("libGLESv2", "2", sys.join("libGLESv2.so")),
+                ("libGLESv1_CM", "1", sys.join("libGLESv1_CM.so")),
+            ],
+        )
+    } else {
+        (
+            "angle",
+            [
+                ("libEGL", "1", p.libdir.join("libEGL_angle.so")),
+                ("libGLESv2", "2", p.libdir.join("libGLESv2_angle.so")),
+                ("libGLESv1_CM", "1", p.libdir.join("libGLESv1_CM_angle.so")),
+            ],
+        )
+    };
+    if !sources[0].2.exists() || !sources[1].2.exists() {
+        return Err(if mode == "android" {
+            "the phone's own libEGL.so / libGLESv2.so were not found in /system/lib64".to_string()
+        } else {
+            "the ANGLE libraries (libEGL_angle.so, libGLESv2_angle.so) are not part of this build".to_string()
+        });
     }
-    ld.push_str(&p.libdir.display().to_string());
+    let dir = p.data.join("gpu").join(sub);
+    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    for (base, ver, target) in &sources {
+        if !target.exists() {
+            continue;
+        }
+        for link in [format!("{base}.so"), format!("{base}.so.{ver}")] {
+            let l = dir.join(link);
+            let _ = fs::remove_file(&l);
+            let _ = std::os::unix::fs::symlink(target, &l);
+        }
+    }
+    let ld = format!("{}:{}", dir.display(), p.libdir.display());
 
     let mut log = File::create(p.rootfs.join(SERVER_LOG)).map_err(|e| format!("cannot write the server log: {e}"))?;
     let _ = writeln!(log, "# {name} mode={mode}\n# LD_LIBRARY_PATH={ld}\n# socket={}", sock.display());

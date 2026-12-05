@@ -179,23 +179,37 @@ program (guest) -> Mesa "virpipe" -> /tmp/.virgl_test -> virgl test server (nati
 ```
 
 - `scripts/fetch_gpu.sh` (CI, arm64 only, **never fails the build**) takes `virglrenderer`, `virglrenderer-android` and `angle-android` from
-  the Termux repository and puts them into `jniLibs` as `libvirgl_test_server.so`, `libvirgl_test_server_android.so`, `libEGL_angle.so`,
-  `libGLESv2_angle.so` and the libraries they need (it never replaces a file that proot already uses, and never bundles `libvulkan.so`/`libEGL.so`,
-  so the phone's own Vulkan loader is used). The ANGLE build is `vulkan-null` by default (`ANGLE_MODE=vulkan` is the other choice). The CI log
-  lists the files found, the libraries the servers need (`NEEDED`) and the socket path strings hard-coded in them.
+  the Termux repository and puts them into `jniLibs` as `libvirgl_test_server.so`, `libEGL_angle.so`, `libGLESv2_angle.so` and the libraries
+  they need. Termux's `virglrenderer` 1.3.0 keeps the server in `libexec/virglrenderer/` and only links it from `bin/` (the first version of the
+  script looked at `bin/` for regular files and found nothing, so the first test build had no GPU files). The script now finds the server anywhere,
+  follows the `NEEDED` entries (`scripts/elf_unversion.py` turns `libfoo.so.1` into `libfoo.so` inside the files, because an APK can only carry
+  `lib*.so`), never replaces a file that proot already uses and never bundles `libvulkan.so`/`libEGL.so`/`libGLESv2.so` (the phone's own Vulkan loader is
+  used). Tested only against a fake repository made on the dev machine (symlinked server, versioned libraries, an existing file that had to survive).
+  The ANGLE build is `vulkan-null` by default (`ANGLE_MODE=vulkan` is the other choice). The CI log lists the files found, what the server needs,
+  and anything it could not find ("NOT FOUND").
 - `src/gpu.rs`: nothing runs until a guest program asks. `gpu` writes `/tmp/.gpu-request`; the desktop loop in `boot.rs` starts the server
-  (`--use-egl-surfaceless --use-gles --socket-path=<rootfs>/tmp/.virgl_test`, ANGLE libraries linked as `libEGL.so(.1)` / `libGLESv2.so(.2)` in
-  `<data>/gpu/angle`) and answers in `/tmp/.gpu-status`; the server's own output is `/tmp/virgl-server.log`.
+  (`--use-egl-surfaceless --use-gles --socket-path=<rootfs>/tmp/.virgl_test`) with `libEGL.so(.1)` / `libGLESv2.so(.2)` linked in `<data>/gpu/angle`
+  (to ANGLE) or `<data>/gpu/android` (to `/system/lib64`, the phone's own driver) and answers in `/tmp/.gpu-status`; the server's own output is
+  `/tmp/virgl-server.log`.
 - `guest/gpu-run.sh` -> `/usr/local/bin/gpu`:
   - `gpu check` (also in the menu: *GPU bridge test*): looks for `virpipe` in Mesa, runs `glxinfo`/`glxgears` on the CPU and through the bridge
     (ANGLE mode, then the phone's own GLES mode), picks the variant that really reports a `virgl` renderer, remembers it
     (`/root/.gpu_mode`, `/root/.gpu_variant`) and writes everything to `/sdcard/IlhanPC/gpu-report.txt`.
   - `gpu <program>` (for example `gpu neverball`) runs one program through the bridge; if the bridge is not available it says why and starts the
     program on the CPU. `gpu --android <program>` forces the phone's own GLES driver, `gpu status` shows the state.
-- What is **not** known (no device test, no Termux index reachable from the build machine of this session): the exact contents of the Termux
-  packages, whether the server accepts `--socket-path` in this build, whether Ubuntu 26.04's Mesa has `virpipe`, and whether it works on the Galaxy
+- What is **not** known (no device test, no Termux index reachable from the build machine of this session; only the `virglrenderer` build script
+  was read): the exact contents of the Termux packages, which libraries the server needs, whether the server accepts `--socket-path` in this build, whether Ubuntu 26.04's Mesa has `virpipe`, and whether it works on the Galaxy
   A17's Mali-G68 (the only public report is a Mali-G57 tablet, about 10 % of native GPU speed because every frame is read back to the CPU, around
   15 fps in a WebGL test). The report file is made to answer exactly these questions. Only programs started with `gpu` use it; the desktop does not.
+
+## When Android kills the desktop (SIGKILL)
+
+Seen on a device: `Desktop stopped after 16s: killed by Android (SIGKILL)`. The guest programs that were running under that proot are left
+behind without their tracer: every system call proot used to handle now fails with `Function not implemented` (`cannot create /dev/null`,
+`pkill`, `Pipe call failed`, `Cannot fork`), and the old Xvfb still owns display :0, so the automatic restart failed with `server already running`.
+The restart loop now first stops every leftover process of the app (`kill_leftovers`, the same call that runs at app start) and logs how many
+there were. If that number is near 30, the cause is Android's child-process limit: switch *Settings > Developer options > Disable child
+process restrictions* on. Not yet confirmed on a device.
 
 ## Desktop report (troubleshooting)
 

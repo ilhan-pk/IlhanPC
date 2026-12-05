@@ -410,8 +410,14 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
                 sh.log("Tip: Settings > Developer options > 'Disable child process restrictions' ON, and battery 'Unrestricted' for IlhanPC. Close extra Chromium tabs if memory is low.");
             }
         }
+        // A dead desktop leaves guest programs behind: their proot is gone, so every system call that proot used to handle
+        // now fails with "Function not implemented", and the old Xvfb still owns display :0 ("server already running").
+        // Remove them all before starting again, otherwise the restart cannot succeed. The count also shows how many
+        // processes the app had (Android limits child processes to about 32 unless "Disable child process restrictions" is on).
+        let left = kill_leftovers();
+        sh.log(format!("Cleaned up {left} leftover process(es) of the stopped desktop"));
         sh.phase.store(PH_START, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(2000));
     }
 }
 
