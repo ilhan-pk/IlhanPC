@@ -71,7 +71,7 @@ with apt. The helper is deleted again once Ubuntu is installed. The system is st
 ## Wallpaper
 
 The IlhanPC logo wallpaper (`guest/wallpaper.png`, stored in the guest as
-`/usr/share/backgrounds/ilhanpc/`) is applied once (marker `/root/.wallpaper_done3`). A video "live wallpaper" was tried and removed
+`/usr/share/backgrounds/ilhanpc/`) is applied once (marker `/root/.wallpaper_done4`). A video "live wallpaper" was tried and removed
 again: repainting it behind moving windows was too slow without a GPU. After that the choice belongs to the user: right-click the desktop >
 Desktop Settings. To get the default back, delete `/root/.wallpaper_done` inside the system and restart the app.
 
@@ -149,7 +149,7 @@ proot has not been confirmed on a device yet.
 - Research notes (what was looked at and not used): the main slowness of proot is `ptrace` (every system call goes through the tracer), so
   start-up of programs and anything that touches many files is slow, while pure CPU work is not. "Proroot"-style replacements
   (https://github.com/termux/termux-app/issues/5245) are closed source / unproven, GPU drivers for the phone's Mali do not work in a
-  proot, so the CPU renderer (llvmpipe) stays. What was added instead: fewer start-up probes (`GTK_USE_PORTAL=0`, `LIBGL_DRI3_DISABLE=1`,
+  proot, so the CPU renderer (llvmpipe) stays (an opt-in virgl/ANGLE bridge is described in "GPU bridge" below). What was added instead: fewer start-up probes (`GTK_USE_PORTAL=0`, `LIBGL_DRI3_DISABLE=1`,
   `QT_XCB_GL_INTEGRATION=none`), no screen-blanking timers (`xset s off -dpms`), no blinking terminal cursor (every blink repaints and
   wakes the X server), Android "game" app category and sustained-performance mode (steadier CPU clocks, where the phone supports it).
 
@@ -167,6 +167,35 @@ in app storage ("failed to unpack"): the first 26.04 start therefore ended with 
 failed hard-link entry into a symbolic link to the same file (`unpack_entry` in `src/boot.rs`), and the release stamp is `26.04-r2`, so a system
 unpacked by the first 26.04 build is deleted and unpacked again. `coreutils-from-gnu` (apt) can switch to GNU tools if a Rust tool misbehaves
 (`apt install coreutils-from-gnu coreutils-from-uutils- --allow-remove-essential`); not needed by the scripts so far.
+
+## GPU bridge for OpenGL games (experimental, NOT tested on a device)
+
+Default is and stays the CPU renderer (llvmpipe). Zink/Vulkan was rejected on purpose: inside proot the only Vulkan device is the CPU
+(lavapipe), so GL -> Vulkan -> CPU would be slower. The bridge below tries to reach the real GPU instead:
+
+```
+program (guest) -> Mesa "virpipe" -> /tmp/.virgl_test -> virgl test server (native, inside the app)
+                -> ANGLE (OpenGL ES on Vulkan) -> Mali/Adreno driver of the phone
+```
+
+- `scripts/fetch_gpu.sh` (CI, arm64 only, **never fails the build**) takes `virglrenderer`, `virglrenderer-android` and `angle-android` from
+  the Termux repository and puts them into `jniLibs` as `libvirgl_test_server.so`, `libvirgl_test_server_android.so`, `libEGL_angle.so`,
+  `libGLESv2_angle.so` and the libraries they need (it never replaces a file that proot already uses, and never bundles `libvulkan.so`/`libEGL.so`,
+  so the phone's own Vulkan loader is used). The ANGLE build is `vulkan-null` by default (`ANGLE_MODE=vulkan` is the other choice). The CI log
+  lists the files found, the libraries the servers need (`NEEDED`) and the socket path strings hard-coded in them.
+- `src/gpu.rs`: nothing runs until a guest program asks. `gpu` writes `/tmp/.gpu-request`; the desktop loop in `boot.rs` starts the server
+  (`--use-egl-surfaceless --use-gles --socket-path=<rootfs>/tmp/.virgl_test`, ANGLE libraries linked as `libEGL.so(.1)` / `libGLESv2.so(.2)` in
+  `<data>/gpu/angle`) and answers in `/tmp/.gpu-status`; the server's own output is `/tmp/virgl-server.log`.
+- `guest/gpu-run.sh` -> `/usr/local/bin/gpu`:
+  - `gpu check` (also in the menu: *GPU bridge test*): looks for `virpipe` in Mesa, runs `glxinfo`/`glxgears` on the CPU and through the bridge
+    (ANGLE mode, then the phone's own GLES mode), picks the variant that really reports a `virgl` renderer, remembers it
+    (`/root/.gpu_mode`, `/root/.gpu_variant`) and writes everything to `/sdcard/IlhanPC/gpu-report.txt`.
+  - `gpu <program>` (for example `gpu neverball`) runs one program through the bridge; if the bridge is not available it says why and starts the
+    program on the CPU. `gpu --android <program>` forces the phone's own GLES driver, `gpu status` shows the state.
+- What is **not** known (no device test, no Termux index reachable from the build machine of this session): the exact contents of the Termux
+  packages, whether the server accepts `--socket-path` in this build, whether Ubuntu 26.04's Mesa has `virpipe`, and whether it works on the Galaxy
+  A17's Mali-G68 (the only public report is a Mali-G57 tablet, about 10 % of native GPU speed because every frame is read back to the CPU, around
+  15 fps in a WebGL test). The report file is made to answer exactly these questions. Only programs started with `gpu` use it; the desktop does not.
 
 ## Desktop report (troubleshooting)
 

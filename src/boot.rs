@@ -41,6 +41,7 @@ const WALLPAPER_PNG: &[u8] = include_bytes!("../guest/wallpaper.png");
 const CURSOR_TGZ: &[u8] = include_bytes!("../guest/cursor-VioletVOutline.tar.gz");
 const SECURITY_SH: &str = include_str!("../guest/security-setup.sh");
 const THEME_SH: &str = include_str!("../guest/theme-setup.sh");
+const GPU_RUN_SH: &str = include_str!("../guest/gpu-run.sh");
 
 /// Small helper programs written into the guest's /usr/local/bin on every start (executable).
 const GUEST_TOOLS: &[(&str, &str)] = &[
@@ -58,6 +59,7 @@ const GUEST_TOOLS: &[(&str, &str)] = &[
     ("bwrap", BWRAP_SHIM),
     ("ilhanpc-security", SECURITY_SH),
     ("ilhanpc-theme", THEME_SH),
+    ("gpu", GPU_RUN_SH),
     ("pip", PIP_SH),
     ("pip3", PIP_SH),
 ];
@@ -354,6 +356,8 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
     sh.log(format!("Starting Xvfb + Xfce at {w}x{h}..."));
     let (ws, hs) = (w.to_string(), h.to_string());
     let mut restarts = 0u32;
+    // Experimental GPU bridge: idle (no process, no cost) until a guest program is started with `gpu`.
+    let mut gpu = crate::gpu::Gpu::new(p);
     loop {
         // Remove leftovers from a previous run so we never map a stale framebuffer.
         let _ = fs::remove_file(p.xvfb_fb());
@@ -371,6 +375,7 @@ fn boot_inner(app: &AndroidApp, p: &Paths, sh: &Arc<Shared>) -> io::Result<()> {
             if let Some(st) = desktop.try_wait()? {
                 break st;
             }
+            gpu.poll(p, sh);
             std::thread::sleep(Duration::from_millis(300));
         };
 

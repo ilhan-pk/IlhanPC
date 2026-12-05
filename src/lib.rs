@@ -2,6 +2,7 @@
 
 mod boot;
 mod fb;
+mod gpu;
 mod input;
 mod keys;
 mod osk;

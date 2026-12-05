@@ -270,7 +270,7 @@ rm -rf /usr/share/ilhanpc/live-wallpaper.mp4
 sup xfsettingsd --no-daemon
 sup xfce4-panel --disable-wm-check
 # Once: the IlhanPC wallpaper. Afterwards the choice is the user's (Desktop Settings). Afterwards the choice is the user's (Desktop Settings), this never runs again.
-if [ ! -e /root/.wallpaper_done3 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
+if [ ! -e /root/.wallpaper_done4 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png ]; then
   (
     WP=/usr/share/backgrounds/ilhanpc/ilhanpc-wallpaper.png
     n=0
@@ -288,7 +288,7 @@ if [ ! -e /root/.wallpaper_done3 ] && [ -f /usr/share/backgrounds/ilhanpc/ilhanp
       xfconf-query -c xfce4-desktop -p "$k" -n -t string -s "$WP" 2>/dev/null
       xfconf-query -c xfce4-desktop -p "$base/image-style" -n -t int -s 5 2>/dev/null
     done
-    touch /root/.wallpaper_done3
+    touch /root/.wallpaper_done4
   ) &
 fi
 # Slim panel (applies live).
@@ -403,6 +403,22 @@ Icon=utilities-system-monitor
 Terminal=false
 Categories=System;
 DSK
+fi
+
+# Experimental GPU bridge (virgl + ANGLE): only on arm64 builds, which are the only ones that bundle the files.
+if [ "$(uname -m)" = aarch64 ]; then
+cat > /usr/local/share/applications/ilhanpc-gpu-bridge.desktop <<'DSK'
+[Desktop Entry]
+Type=Application
+Name=GPU bridge test (experimental)
+Comment=Experimental: test OpenGL through the phone GPU (virgl + ANGLE) and compare the speed. Run programs with: gpu <program>
+Exec=xfce4-terminal --hold --title GPU -e "gpu check"
+Icon=video-display
+Terminal=false
+Categories=System;
+DSK
+else
+  rm -f /usr/local/share/applications/ilhanpc-gpu-bridge.desktop
 fi
 
 if [ ! -f /etc/alpine-release ]; then
