@@ -39,7 +39,9 @@ impl Gpu {
                 .flatten()
                 .filter_map(|e| {
                     let n = e.file_name().to_string_lossy().to_string();
-                    let wanted = ["libvirgl", "libEGL_angle", "libGLES", "libepoxy", "libfeature_support"].iter().any(|w| n.starts_with(w));
+                    let wanted = ["libvirgl", "libEGL_angle", "libEGL_angl2", "libGLES", "libepoxy", "libfeature_support"]
+                        .iter()
+                        .any(|w| n.starts_with(w));
                     wanted.then(|| (n, e.metadata().map(|m| m.len()).unwrap_or(0)))
                 })
                 .collect();
@@ -68,7 +70,11 @@ impl Gpu {
         let req = p.rootfs.join(REQUEST);
         let Ok(text) = fs::read_to_string(&req) else { return };
         let _ = fs::remove_file(&req);
-        let mode: &'static str = if text.trim() == "android" { "android" } else { "angle" };
+        let mode: &'static str = match text.trim() {
+            "android" => "android",
+            "angle2" => "angle2",
+            _ => "angle",
+        };
         if self.child.is_some() && self.mode == mode {
             return; // already running in this mode
         }
@@ -125,33 +131,33 @@ fn start(p: &Paths, mode: &str) -> Result<Child, String> {
     }
 
     // The server (libepoxy inside it) asks for libEGL / libGLESv2 under their usual names, with and without a version number.
-    // angle   : those names lead to ANGLE (OpenGL ES on Vulkan), which is bundled in the app
+    // angle   : those names lead to ANGLE (OpenGL ES on Vulkan, "vulkan-null" build), bundled in the app as lib*_angle.so
+    // angle2  : the same with ANGLE's plain "vulkan" build, bundled with the name ending changed to lib*_angl2.so
     // android : those names lead to the phone's own OpenGL ES driver in /system/lib64
-    let (sub, sources): (&str, [(&str, &str, std::path::PathBuf); 3]) = if mode == "android" {
-        let sys = Path::new("/system/lib64");
-        (
-            "android",
+    let sub = mode;
+    let sources: [(&str, &str, std::path::PathBuf); 3] = match mode {
+        "android" => {
+            let sys = Path::new("/system/lib64");
             [
                 ("libEGL", "1", sys.join("libEGL.so")),
                 ("libGLESv2", "2", sys.join("libGLESv2.so")),
                 ("libGLESv1_CM", "1", sys.join("libGLESv1_CM.so")),
-            ],
-        )
-    } else {
-        (
-            "angle",
+            ]
+        }
+        _ => {
+            let end = if mode == "angle2" { "angl2" } else { "angle" };
             [
-                ("libEGL", "1", p.libdir.join("libEGL_angle.so")),
-                ("libGLESv2", "2", p.libdir.join("libGLESv2_angle.so")),
-                ("libGLESv1_CM", "1", p.libdir.join("libGLESv1_CM_angle.so")),
-            ],
-        )
+                ("libEGL", "1", p.libdir.join(format!("libEGL_{end}.so"))),
+                ("libGLESv2", "2", p.libdir.join(format!("libGLESv2_{end}.so"))),
+                ("libGLESv1_CM", "1", p.libdir.join(format!("libGLESv1_CM_{end}.so"))),
+            ]
+        }
     };
     if !sources[0].2.exists() || !sources[1].2.exists() {
         return Err(if mode == "android" {
             "the phone's own libEGL.so / libGLESv2.so were not found in /system/lib64".to_string()
         } else {
-            "the ANGLE libraries (libEGL_angle.so, libGLESv2_angle.so) are not part of this build".to_string()
+            format!("the ANGLE libraries for the {mode} mode ({}) are not part of this build", sources[0].2.display())
         });
     }
     let dir = p.data.join("gpu").join(sub);

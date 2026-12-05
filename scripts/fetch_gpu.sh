@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # EXPERIMENTAL GPU bridge: fetch the virgl test server and ANGLE (OpenGL ES on top of Vulkan) from the Termux
 # repository and drop them into jniLibs (arm64 only).  usage: fetch_gpu.sh [out-dir]
-#   ANGLE_MODE  = vulkan-null (default) | vulkan | gl      which ANGLE build of angle-android is bundled
+#   ANGLE_MODE  = vulkan-null (default) | vulkan | gl      the ANGLE build of angle-android bundled as lib*_angle.so ("angle" mode)
+#   ANGLE_MODE2 = vulkan (default) | gl | none             a second ANGLE build, bundled as lib*_angl2.so ("angle2" mode); none = skip it
 #   TERMUX_BASE = repository URL (default: the Termux main repository; a file:// URL is fine for local tests)
 #
 # This script NEVER fails the build. If a package, a file or a download is missing the app is simply built
@@ -11,6 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${1:-app/src/main/jniLibs/arm64-v8a}"
 MODE="${ANGLE_MODE:-vulkan-null}"
+MODE2="${ANGLE_MODE2:-vulkan}"
 BASE="${TERMUX_BASE:-https://packages.termux.dev/apt/termux-main}"
 PFX="data/data/com.termux/files/usr"
 WORK="$(mktemp -d)"
@@ -108,9 +110,37 @@ main() {
     find "$WORK/x/angle-android/$PFX/opt" -maxdepth 2 -type d 2>/dev/null | sed "s|$WORK/x/||"
   fi
 
+  # Second ANGLE build: the same file names would collide in jniLibs, so "_angle.so" becomes "_angl2.so" (same length: 9 characters) in the names AND
+  # inside the files (they reference each other by name).
+  AD="$WORK/x/angle-android/$PFX/opt/angle-android/$MODE2"
+  if [ "$MODE2" != none ] && [ "$MODE2" != "$MODE" ] && [ -d "$AD" ]; then
+    python3 - "$AD" "$OUT" <<'PY'
+import glob, os, sys
+src, out = sys.argv[1:3]
+n = 0
+for f in sorted(glob.glob(os.path.join(src, "**", "lib*.so"), recursive=True)):
+    name = os.path.basename(f)
+    if "_angle.so" not in name:
+        print("second ANGLE build: skipped", name)
+        continue
+    dst = os.path.join(out, name.replace("_angle.so", "_angl2.so"))
+    assert len("_angle.so") == len("_angl2.so")  # the files must keep their size
+    with open(f, "rb") as r:
+        data = r.read().replace(b"_angle.so", b"_angl2.so")
+    with open(dst, "wb") as w:
+        w.write(data)
+    os.chmod(dst, 0o755)
+    n += 1
+print(f"ANGLE (second build): {n} libraries, names end in _angl2.so")
+PY
+  else
+    echo "second ANGLE build: skipped ($MODE2)"
+  fi
+
   cp -L "$SRV" "$OUT/libvirgl_test_server.so" && chmod 755 "$OUT/libvirgl_test_server.so"
   resolve_needs "$OUT/libvirgl_test_server.so"
-  for f in "$OUT"/libEGL_angle.so "$OUT"/libGLESv2_angle.so "$OUT"/libGLESv1_CM_angle.so; do
+  for f in "$OUT"/libEGL_angle.so "$OUT"/libGLESv2_angle.so "$OUT"/libGLESv1_CM_angle.so \
+           "$OUT"/libEGL_angl2.so "$OUT"/libGLESv2_angl2.so "$OUT"/libGLESv1_CM_angl2.so; do
     [ -e "$f" ] && resolve_needs "$f"
   done
 

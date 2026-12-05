@@ -185,18 +185,22 @@ program (guest) -> Mesa "virpipe" -> /tmp/.virgl_test -> virgl test server (nati
   follows the `NEEDED` entries (`scripts/elf_unversion.py` turns `libfoo.so.1` into `libfoo.so` inside the files, because an APK can only carry
   `lib*.so`), never replaces a file that proot already uses and never bundles `libvulkan.so`/`libEGL.so`/`libGLESv2.so` (the phone's own Vulkan loader is
   used). Tested only against a fake repository made on the dev machine (symlinked server, versioned libraries, an existing file that had to survive).
-  The ANGLE build is `vulkan-null` by default (`ANGLE_MODE=vulkan` is the other choice). The CI log lists the files found, what the server needs,
-  and anything it could not find ("NOT FOUND").
+  The first device test (server running, Mesa has `virpipe`) failed with `Couldn't open /data/data/com.termux/files/usr/lib/libEGL.so.1`: the
+  Termux build asks `dlopen` for libraries by absolute path. `elf_unversion.py` now cuts such strings down to the bare file name (same length,
+  padded with NULs), so the search goes through `LD_LIBRARY_PATH`, where the app links ANGLE or the phone's own library.
+  Two ANGLE builds are bundled: `vulkan-null` as `lib*_angle.so` (mode `angle`) and `vulkan` as `lib*_angl2.so` (mode `angle2`; the name ending
+  is changed inside the files too, same length). `ANGLE_MODE` / `ANGLE_MODE2=none` change that. The CI log lists the files found, what the
+  server needs, and anything it could not find ("NOT FOUND").
 - `src/gpu.rs`: nothing runs until a guest program asks. `gpu` writes `/tmp/.gpu-request`; the desktop loop in `boot.rs` starts the server
-  (`--use-egl-surfaceless --use-gles --socket-path=<rootfs>/tmp/.virgl_test`) with `libEGL.so(.1)` / `libGLESv2.so(.2)` linked in `<data>/gpu/angle`
+  (`--use-egl-surfaceless --use-gles --socket-path=<rootfs>/tmp/.virgl_test`) with `libEGL.so(.1)` / `libGLESv2.so(.2)` linked in `<data>/gpu/angle` or `gpu/angle2`
   (to ANGLE) or `<data>/gpu/android` (to `/system/lib64`, the phone's own driver) and answers in `/tmp/.gpu-status`; the server's own output is
   `/tmp/virgl-server.log`.
 - `guest/gpu-run.sh` -> `/usr/local/bin/gpu`:
   - `gpu check` (also in the menu: *GPU bridge test*): looks for `virpipe` in Mesa, runs `glxinfo`/`glxgears` on the CPU and through the bridge
-    (ANGLE mode, then the phone's own GLES mode), picks the variant that really reports a `virgl` renderer, remembers it
+    (ANGLE `vulkan-null`, ANGLE `vulkan`, then the phone's own GLES), picks the variant that really reports a `virgl` renderer, remembers it
     (`/root/.gpu_mode`, `/root/.gpu_variant`) and writes everything to `/sdcard/IlhanPC/gpu-report.txt`.
   - `gpu <program>` (for example `gpu neverball`) runs one program through the bridge; if the bridge is not available it says why and starts the
-    program on the CPU. `gpu --android <program>` forces the phone's own GLES driver, `gpu status` shows the state.
+    program on the CPU. `gpu --android <program>` forces the phone's own GLES driver, `gpu --mode=angle|angle2|android <program>` picks the way, `gpu status` shows the state.
 - What is **not** known (no device test, no Termux index reachable from the build machine of this session; only the `virglrenderer` build script
   was read): the exact contents of the Termux packages, which libraries the server needs, whether the server accepts `--socket-path` in this build, whether Ubuntu 26.04's Mesa has `virpipe`, and whether it works on the Galaxy
   A17's Mali-G68 (the only public report is a Mali-G57 tablet, about 10 % of native GPU speed because every frame is read back to the CPU, around

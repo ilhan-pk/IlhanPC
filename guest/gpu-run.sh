@@ -3,6 +3,7 @@
 #
 #   gpu <program> [args]      run ONE OpenGL program through the phone GPU (on the CPU if the bridge is not available)
 #   gpu --android <program>   same, but through the phone's own OpenGL ES driver instead of ANGLE
+#   gpu --mode=angle2 <prog>  choose the way yourself: angle (ANGLE vulkan-null), angle2 (ANGLE vulkan), android
 #   gpu check                 test the bridge, compare CPU and GPU speed, save /sdcard/IlhanPC/gpu-report.txt
 #   gpu status                show what the app's GPU server says
 #
@@ -19,6 +20,7 @@ SAVED_VAR=/root/.gpu_variant
 usage() {
   echo "usage:  gpu <program> [args]     run a program with the phone GPU (experimental)"
   echo "        gpu --android <program>  use the phone's own OpenGL ES driver (instead of ANGLE)"
+  echo "        gpu --mode=angle|angle2|android <program>   choose the way yourself"
   echo "        gpu check                test it and save a report to /sdcard/IlhanPC/gpu-report.txt"
   echo "        gpu status               show the GPU server status"
   exit 1
@@ -50,19 +52,20 @@ genv() {
   shift
   if [ "$_v" = nosw ]; then
     env -u LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.1COMPAT \
-      MESA_GLSL_VERSION_OVERRIDE=410 MESA_GLES_VERSION_OVERRIDE=3.1 "$@"
+      MESA_GLSL_VERSION_OVERRIDE=410 MESA_GLES_VERSION_OVERRIDE=3.1 ${GPU_DEBUG:+LIBGL_DEBUG=verbose} "$@"
   else
     env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=virpipe MESA_GL_VERSION_OVERRIDE=4.1COMPAT \
-      MESA_GLSL_VERSION_OVERRIDE=410 MESA_GLES_VERSION_OVERRIDE=3.1 "$@"
+      MESA_GLSL_VERSION_OVERRIDE=410 MESA_GLES_VERSION_OVERRIDE=3.1 ${GPU_DEBUG:+LIBGL_DEBUG=verbose} "$@"
   fi
 }
 
-renderer() { # renderer <cpu|sw|nosw>: the lines of glxinfo that matter
+renderer() { # renderer <cpu|sw|nosw>: the lines of glxinfo that matter, and how it ended (a crash prints nothing else)
   if [ "$1" = cpu ]; then
-    glxinfo -B 2>&1
+    _o=$(timeout -k 2 20 glxinfo -B 2>&1; echo "exit status: $?")
   else
-    genv "$1" glxinfo -B 2>&1
-  fi | grep -E "OpenGL renderer|OpenGL version|direct rendering|rror|ailed"
+    _o=$(GPU_DEBUG=1; genv "$1" timeout -k 2 20 glxinfo -B 2>&1; echo "exit status: $?")
+  fi
+  printf '%s\n' "$_o" | grep -E "OpenGL renderer|OpenGL version|direct rendering|rror|ailed|exit status|libGL|MESA|irgl|vtest|driver" | head -n 14
 }
 
 bench() { # bench <cpu|sw|nosw>: prints the FPS number of glxgears (empty if it could not run)
@@ -88,7 +91,8 @@ try_mode() { # try_mode <angle|android> <cpu fps>: 0 when OpenGL really goes thr
     r=$(renderer "$v")
     echo "variant $v:"
     echo "$r" | sed 's/^/   /'
-    case "$r" in
+    rl=$(printf '%s\n' "$r" | grep "OpenGL renderer")
+    case "$rl" in
       *[Vv]irgl* | *VIRGL*)
         f=$(bench "$v")
         echo "glxgears through the GPU bridge: ${f:-?} FPS   (CPU: ${2:-?} FPS)"
@@ -155,7 +159,7 @@ check() {
     echo "glxgears on the CPU: ${cpu_fps:-?} FPS"
 
     ok=0
-    for m in angle android; do
+    for m in angle angle2 android; do
       if try_mode "$m" "$cpu_fps"; then
         ok=1
         break
@@ -185,6 +189,7 @@ case "$1" in
     exit 0
     ;;
   --android) MODE=android; shift ;;
+  --mode=angle | --mode=angle2 | --mode=android) MODE="${1#--mode=}"; shift ;;
 esac
 [ $# -gt 0 ] || usage
 [ -n "$MODE" ] || MODE=$(cat "$SAVED_MODE" 2>/dev/null)
