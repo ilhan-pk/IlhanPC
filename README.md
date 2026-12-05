@@ -201,6 +201,17 @@ program (guest) -> Mesa "virpipe" -> /tmp/.virgl_test -> virgl test server (nati
     (`/root/.gpu_mode`, `/root/.gpu_variant`) and writes everything to `/sdcard/IlhanPC/gpu-report.txt`.
   - `gpu <program>` (for example `gpu neverball`) runs one program through the bridge; if the bridge is not available it says why and starts the
     program on the CPU. `gpu --android <program>` forces the phone's own GLES driver, `gpu --mode=angle|angle2|android <program>` picks the way, `gpu status` shows the state.
+- Second device report (the Termux library paths were fixed): ANGLE loads, but its Vulkan back end fails inside the server with
+  `Internal Vulkan error (-3)` (`VK_ERROR_INITIALIZATION_FAILED`), and the phone's own EGL fails at `failed to initialize vrend winsys`
+  (probably because the phone's EGL has no *surfaceless* platform, which `--use-egl-surfaceless` needs; mode `android` now starts the server
+  without that flag). Changes made for the next test: `LD_LIBRARY_PATH` now lists `/system/lib64:/vendor/lib64` before the app's library
+  folder (a bundled `libdrm.so` must never replace what the phone's Vulkan/GL drivers load), a third ANGLE build `gl` (`angle3`, ANGLE on top of
+  the phone's own OpenGL ES, no Vulkan involved), and a C++ probe.
+- `native/gpuprobe.cpp` (built by the CI with the NDK, no headers needed, everything through `dlopen`): creates a Vulkan instance, lists the GPUs,
+  initialises the phone's EGL and makes an OpenGL ES context current, then does the same through each bundled ANGLE build. It runs twice - as a
+  separate process (like the server) and in a forked copy of the app process (where Android has set up the graphics environment). If it works
+  in the app but not as a separate process, the server has to run inside the app. `gpu check` prints both results, plus phone properties and the
+  app's own `logcat` lines, when no mode works.
 - What is **not** known (no device test, no Termux index reachable from the build machine of this session; only the `virglrenderer` build script
   was read): the exact contents of the Termux packages, which libraries the server needs, whether the server accepts `--socket-path` in this build, whether Ubuntu 26.04's Mesa has `virpipe`, and whether it works on the Galaxy
   A17's Mali-G68 (the only public report is a Mali-G57 tablet, about 10 % of native GPU speed because every frame is read back to the CPU, around

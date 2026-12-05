@@ -3,7 +3,7 @@
 #
 #   gpu <program> [args]      run ONE OpenGL program through the phone GPU (on the CPU if the bridge is not available)
 #   gpu --android <program>   same, but through the phone's own OpenGL ES driver instead of ANGLE
-#   gpu --mode=angle2 <prog>  choose the way yourself: angle (ANGLE vulkan-null), angle2 (ANGLE vulkan), android
+#   gpu --mode=angle2 <prog>  choose the way yourself: angle (ANGLE vulkan-null), angle2 (ANGLE vulkan), angle3 (ANGLE gl), android
 #   gpu check                 test the bridge, compare CPU and GPU speed, save /sdcard/IlhanPC/gpu-report.txt
 #   gpu status                show what the app's GPU server says
 #
@@ -20,7 +20,7 @@ SAVED_VAR=/root/.gpu_variant
 usage() {
   echo "usage:  gpu <program> [args]     run a program with the phone GPU (experimental)"
   echo "        gpu --android <program>  use the phone's own OpenGL ES driver (instead of ANGLE)"
-  echo "        gpu --mode=angle|angle2|android <program>   choose the way yourself"
+  echo "        gpu --mode=angle|angle2|angle3|android <program>   choose the way yourself"
   echo "        gpu check                test it and save a report to /sdcard/IlhanPC/gpu-report.txt"
   echo "        gpu status               show the GPU server status"
   exit 1
@@ -82,8 +82,12 @@ try_mode() { # try_mode <angle|android> <cpu fps>: 0 when OpenGL really goes thr
   echo "--- mode: $1 ---"
   if ! request_server "$1"; then
     echo "The GPU server did not start: $(cat "$STAT" 2>/dev/null || cat "$STAT.local" 2>/dev/null)"
-    echo "Server log:"
-    tail -n 25 "$SLOG" 2>/dev/null | sed 's/^/   /'
+    case "$(cat "$STAT" 2>/dev/null)" in
+      *virgl-server.log*)
+        echo "Server log:"
+        tail -n 25 "$SLOG" 2>/dev/null | sed 's/^/   /'
+        ;;
+    esac
     return 1
   fi
   echo "The server is listening ($SOCK)."
@@ -159,7 +163,7 @@ check() {
     echo "glxgears on the CPU: ${cpu_fps:-?} FPS"
 
     ok=0
-    for m in angle angle2 android; do
+    for m in angle angle2 angle3 android; do
       if try_mode "$m" "$cpu_fps"; then
         ok=1
         break
@@ -170,6 +174,17 @@ check() {
       echo "Example:  gpu neverball      (works only for programs started from a terminal or a launcher with 'gpu')"
     else
       echo "RESULT: the GPU bridge does not work on this phone / build. Everything keeps running on the CPU as before."
+      echo
+      echo "--- what the phone says about its graphics (collected by the app) ---"
+      rm -f /tmp/gpu-android.txt
+      echo diag > "$REQ.tmp" && mv "$REQ.tmp" "$REQ"
+      _i=0
+      while [ ! -f /tmp/gpu-android.txt ] && [ "$_i" -lt 30 ]; do
+        sleep 0.5
+        _i=$((_i + 1))
+      done
+      cat /tmp/gpu-android.txt 2>/dev/null || echo "(no answer from the app)"
+      echo
       echo "Please send $OUT to the developer."
     fi
   } 2>&1 | tee "$OUT"
@@ -189,7 +204,7 @@ case "$1" in
     exit 0
     ;;
   --android) MODE=android; shift ;;
-  --mode=angle | --mode=angle2 | --mode=android) MODE="${1#--mode=}"; shift ;;
+  --mode=angle | --mode=angle2 | --mode=angle3 | --mode=android) MODE="${1#--mode=}"; shift ;;
 esac
 [ $# -gt 0 ] || usage
 [ -n "$MODE" ] || MODE=$(cat "$SAVED_MODE" 2>/dev/null)

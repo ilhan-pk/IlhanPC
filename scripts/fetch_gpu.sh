@@ -3,6 +3,7 @@
 # repository and drop them into jniLibs (arm64 only).  usage: fetch_gpu.sh [out-dir]
 #   ANGLE_MODE  = vulkan-null (default) | vulkan | gl      the ANGLE build of angle-android bundled as lib*_angle.so ("angle" mode)
 #   ANGLE_MODE2 = vulkan (default) | gl | none             a second ANGLE build, bundled as lib*_angl2.so ("angle2" mode); none = skip it
+#   ANGLE_MODE3 = gl (default) | none                      a third one (ANGLE over the phone's own OpenGL ES), lib*_angl3.so ("angle3" mode)
 #   TERMUX_BASE = repository URL (default: the Termux main repository; a file:// URL is fine for local tests)
 #
 # This script NEVER fails the build. If a package, a file or a download is missing the app is simply built
@@ -13,6 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${1:-app/src/main/jniLibs/arm64-v8a}"
 MODE="${ANGLE_MODE:-vulkan-null}"
 MODE2="${ANGLE_MODE2:-vulkan}"
+MODE3="${ANGLE_MODE3:-gl}"
 BASE="${TERMUX_BASE:-https://packages.termux.dev/apt/termux-main}"
 PFX="data/data/com.termux/files/usr"
 WORK="$(mktemp -d)"
@@ -77,6 +79,35 @@ resolve_needs() { # resolve_needs <file in OUT>
   done < <(python3 "$HERE/elf_unversion.py" "$file")
 }
 
+bundle_angle_variant() { # bundle_angle_variant <angle-android build name | none> <new 5-letter ending, e.g. angl2>
+  local build="$1" ending="$2" dir
+  dir="$WORK/x/angle-android/$PFX/opt/angle-android/$build"
+  if [ "$build" = none ] || [ "$build" = "$MODE" ] || [ ! -d "$dir" ]; then
+    echo "ANGLE variant $ending: skipped ($build)"
+    return
+  fi
+  python3 - "$dir" "$OUT" "$ending" <<'PY'
+import glob, os, sys
+src, out, ending = sys.argv[1:4]
+old, new = "_angle.so", f"_{ending}.so"
+assert len(old) == len(new)  # the files must keep their size
+n = 0
+for f in sorted(glob.glob(os.path.join(src, "**", "lib*.so"), recursive=True)):
+    name = os.path.basename(f)
+    if old not in name:
+        print("ANGLE variant", ending, ": skipped", name)
+        continue
+    dst = os.path.join(out, name.replace(old, new))
+    with open(f, "rb") as r:
+        data = r.read().replace(old.encode(), new.encode())
+    with open(dst, "wb") as w:
+        w.write(data)
+    os.chmod(dst, 0o755)
+    n += 1
+print(f"ANGLE variant {ending}: {n} libraries from the {os.path.basename(src)} build")
+PY
+}
+
 main() {
   mkdir -p "$OUT" || return 1
   curl -fsSL "$BASE/dists/stable/main/binary-aarch64/Packages" -o "$WORK/Packages" || { echo "cannot read the Termux package index"; return 1; }
@@ -110,37 +141,17 @@ main() {
     find "$WORK/x/angle-android/$PFX/opt" -maxdepth 2 -type d 2>/dev/null | sed "s|$WORK/x/||"
   fi
 
-  # Second ANGLE build: the same file names would collide in jniLibs, so "_angle.so" becomes "_angl2.so" (same length: 9 characters) in the names AND
-  # inside the files (they reference each other by name).
-  AD="$WORK/x/angle-android/$PFX/opt/angle-android/$MODE2"
-  if [ "$MODE2" != none ] && [ "$MODE2" != "$MODE" ] && [ -d "$AD" ]; then
-    python3 - "$AD" "$OUT" <<'PY'
-import glob, os, sys
-src, out = sys.argv[1:3]
-n = 0
-for f in sorted(glob.glob(os.path.join(src, "**", "lib*.so"), recursive=True)):
-    name = os.path.basename(f)
-    if "_angle.so" not in name:
-        print("second ANGLE build: skipped", name)
-        continue
-    dst = os.path.join(out, name.replace("_angle.so", "_angl2.so"))
-    assert len("_angle.so") == len("_angl2.so")  # the files must keep their size
-    with open(f, "rb") as r:
-        data = r.read().replace(b"_angle.so", b"_angl2.so")
-    with open(dst, "wb") as w:
-        w.write(data)
-    os.chmod(dst, 0o755)
-    n += 1
-print(f"ANGLE (second build): {n} libraries, names end in _angl2.so")
-PY
-  else
-    echo "second ANGLE build: skipped ($MODE2)"
-  fi
+  # More ANGLE builds: the same file names would collide in jniLibs, so "_angle.so" becomes "_angl2.so" / "_angl3.so" (same length: 9
+  # characters) in the names AND inside the files (they reference each other by name).
+  #   second build (default "vulkan") -> mode angle2 ; third build (default "gl", ANGLE on top of the phone's own OpenGL ES) -> mode angle3
+  bundle_angle_variant "$MODE2" angl2
+  bundle_angle_variant "$MODE3" angl3
 
   cp -L "$SRV" "$OUT/libvirgl_test_server.so" && chmod 755 "$OUT/libvirgl_test_server.so"
   resolve_needs "$OUT/libvirgl_test_server.so"
   for f in "$OUT"/libEGL_angle.so "$OUT"/libGLESv2_angle.so "$OUT"/libGLESv1_CM_angle.so \
-           "$OUT"/libEGL_angl2.so "$OUT"/libGLESv2_angl2.so "$OUT"/libGLESv1_CM_angl2.so; do
+           "$OUT"/libEGL_angl2.so "$OUT"/libGLESv2_angl2.so "$OUT"/libGLESv1_CM_angl2.so \
+           "$OUT"/libEGL_angl3.so "$OUT"/libGLESv2_angl3.so "$OUT"/libGLESv1_CM_angl3.so; do
     [ -e "$f" ] && resolve_needs "$f"
   done
 
